@@ -99,6 +99,7 @@ services:
     - LEAN_WORKDIR=/app/data/lean-workflows
     - LEAN_DOCKER_VOLUME=lean-workflows
     - QUANT_DEFAULT_STRATEGY_VERSION=${QUANT_DEFAULT_STRATEGY_VERSION:-composite_v1}
+    - QUANT_VALUATION_VERSION=${QUANT_VALUATION_VERSION:-}
     extra_hosts:
     - host.docker.internal:host-gateway
     volumes:

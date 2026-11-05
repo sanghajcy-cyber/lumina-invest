@@ -23,9 +23,12 @@ from app.models import (
     Company,
     CompanySectorSnapshot,
     FactorScore,
+    FactorScoreRelease,
     FinancialMetric,
     MarketPrice,
     ValuationMetric,
+    ValuationMetricVersioned,
+    ValuationVersion,
 )
 
 ENV_DEFAULT_STRATEGY_VERSION = "QUANT_DEFAULT_STRATEGY_VERSION"
@@ -41,6 +44,88 @@ def _default_strategy_version() -> str:
 
 
 DEFAULT_STRATEGY_VERSION = _default_strategy_version()
+
+ENV_VALUATION_VERSION = "QUANT_VALUATION_VERSION"
+SUPPORTED_VALUATION_VERSIONS = frozenset({"policy_d_v3"})
+VERSIONED_STRATEGY = "composite_v2"
+
+
+class ValuationReleaseError(RuntimeError):
+    """점수와 밸류에이션이 같은 릴리스가 아니다. 섞어 내보내지 않고 요청을 실패시킨다."""
+
+
+def _configured_valuation_version(default_strategy: str) -> Optional[str]:
+    """비어 있으면 None(기존 valuation_metrics). 롤백 = 환경변수 제거 후 재시작.
+
+    import 시점에 한 번 읽는다. 지원하지 않는 버전이나 composite_v2가 아닌 기본 전략이면 기동을 실패시킨다.
+    """
+    v = (os.environ.get(ENV_VALUATION_VERSION) or "").strip()
+    if not v:
+        return None
+    if v not in SUPPORTED_VALUATION_VERSIONS:
+        raise ValueError(f"지원하지 않는 {ENV_VALUATION_VERSION}: {v!r} (지원: {sorted(SUPPORTED_VALUATION_VERSIONS)})")
+    if default_strategy != VERSIONED_STRATEGY:
+        raise ValueError(f"{ENV_VALUATION_VERSION}는 {ENV_DEFAULT_STRATEGY_VERSION}={VERSIONED_STRATEGY}에서만 쓸 수 있다")
+    return v
+
+
+VALUATION_VERSION = _configured_valuation_version(DEFAULT_STRATEGY_VERSION)
+
+
+def _uses_versioned_valuation(strategy_version: str) -> bool:
+    """버전을 지정했고 composite_v2일 때만 새 테이블을 쓴다. composite_v1은 언제나 valuation_metrics와 짝이다."""
+    return VALUATION_VERSION is not None and strategy_version == VERSIONED_STRATEGY
+
+
+async def _require_release(db: AsyncSession, as_of_date: Optional[datetime.date] = None) -> ValuationVersion:
+    """밸류에이션과 composite_v2가 같은 B5에서 나왔는지 확인한다."""
+    release = (await db.execute(
+        select(ValuationVersion).where(ValuationVersion.valuation_version == VALUATION_VERSION)
+    )).scalar_one_or_none()
+    if release is None or release.status != "ready":
+        raise ValuationReleaseError(f"밸류에이션 버전 {VALUATION_VERSION}이 적재되지 않았다")
+    if release.strategy_version != VERSIONED_STRATEGY:
+        raise ValuationReleaseError(f"밸류에이션 버전 {VALUATION_VERSION}의 점수 버전이 {release.strategy_version}이다")
+    scores = (await db.execute(
+        select(FactorScoreRelease).where(FactorScoreRelease.strategy_version == VERSIONED_STRATEGY)
+    )).scalar_one_or_none()
+    if scores is None:
+        raise ValuationReleaseError(f"{VERSIONED_STRATEGY}의 릴리스 기록이 없다")
+    if scores.b5_sha256 != release.b5_sha256:
+        raise ValuationReleaseError(
+            f"점수와 밸류에이션의 B5가 다르다: {scores.b5_sha256[:12]} != {release.b5_sha256[:12]}")
+    if as_of_date is not None and not release.as_of_min <= as_of_date <= release.as_of_max:
+        raise ValuationReleaseError(f"{as_of_date}의 밸류에이션이 {VALUATION_VERSION}에 없다")
+    return release
+
+
+def _valuation_detail(row: ValuationMetricVersioned, release: ValuationVersion) -> dict:
+    """PSR의 출처. 값은 적재된 그대로이며 여기서 다시 계산하지 않는다."""
+    return {
+        "valuation_version": row.valuation_version,
+        "release_id": release.release_id,
+        "b5_sha256": release.b5_sha256,
+        "market_price_date": row.market_price_date.isoformat(),
+        "psr_status": row.psr_status,
+        "psr_is_fallback": row.psr_is_fallback,
+        "psr_period_lag_months": row.psr_period_lag_months,
+        "psr_source_period_end": row.psr_source_period_end,
+        "revenue_ttm": row.revenue_ttm,
+        "revenue_status": row.revenue_status,
+        "revenue_source_fiscal_year": row.revenue_source_fiscal_year,
+        "revenue_source_report_period": row.revenue_source_report_period,
+        "revenue_source_precision": row.revenue_source_precision,
+        "filings": {
+            "current": _filing(row.revenue_current_rcept_no, row.revenue_current_rcept_dt),
+            "prior_annual": _filing(row.revenue_prior_annual_rcept_no, row.revenue_prior_annual_rcept_dt),
+            "prior_same_period": _filing(row.revenue_prior_same_period_rcept_no, row.revenue_prior_same_period_rcept_dt),
+        },
+        "policy_state": row.policy_state,
+    }
+
+
+def _filing(rcept_no: Optional[str], rcept_dt: Optional[datetime.date]) -> Optional[dict]:
+    return {"rcept_no": rcept_no, "rcept_dt": rcept_dt.isoformat() if rcept_dt else None} if rcept_no else None
 
 
 def valuation_as_of_for(factor_as_of: datetime.date) -> datetime.date:
@@ -168,6 +253,8 @@ async def list_valuation_metrics(
     start: Optional[datetime.date] = None, end: Optional[datetime.date] = None,
     limit: int = 50,
 ) -> list[dict]:
+    if _uses_versioned_valuation(DEFAULT_STRATEGY_VERSION):
+        return await _list_versioned_valuation(db, stock_code, start, end, limit)
     stmt = select(ValuationMetric).where(ValuationMetric.stock_code == stock_code)
     if start:
         stmt = stmt.where(ValuationMetric.as_of_date >= start)
@@ -180,6 +267,28 @@ async def list_valuation_metrics(
         d = _row_to_dict(r, _VALUATION_COLUMNS)
         d["as_of_date"] = r.as_of_date.isoformat()
         d["financial_as_of_date"] = r.financial_as_of_date.isoformat() if r.financial_as_of_date else None
+        out.append(d)
+    return out
+
+
+async def _list_versioned_valuation(
+    db: AsyncSession, stock_code: str,
+    start: Optional[datetime.date], end: Optional[datetime.date], limit: int,
+) -> list[dict]:
+    release = await _require_release(db)
+    v = ValuationMetricVersioned
+    stmt = select(v).where(v.stock_code == stock_code, v.valuation_version == VALUATION_VERSION)
+    if start:
+        stmt = stmt.where(v.as_of_date >= start)
+    if end:
+        stmt = stmt.where(v.as_of_date <= end)
+    rows = (await db.execute(stmt.order_by(desc(v.as_of_date)).limit(limit))).scalars().all()
+    out = []
+    for r in rows:
+        d = _row_to_dict(r, _VALUATION_COLUMNS)
+        d["as_of_date"] = r.as_of_date.isoformat()
+        d["financial_as_of_date"] = r.as_of_date.isoformat()
+        d["valuation_detail"] = _valuation_detail(r, release)
         out.append(d)
     return out
 
@@ -299,15 +408,17 @@ async def screen_by_composite_score(
         if as_of_date is None:
             return {"as_of_date": None, "strategy_version": strategy_version, "items": []}
 
-    valuation_as_of = valuation_as_of_for(as_of_date)
+    versioned = _uses_versioned_valuation(strategy_version)
+    release = await _require_release(db, as_of_date) if versioned else None
+    valuation_model = ValuationMetricVersioned if versioned else ValuationMetric
+    valuation_as_of = as_of_date if versioned else valuation_as_of_for(as_of_date)
+    valuation_join = (valuation_model.stock_code == FactorScore.stock_code) & (valuation_model.as_of_date == valuation_as_of)
+    if versioned:
+        valuation_join = valuation_join & (ValuationMetricVersioned.valuation_version == VALUATION_VERSION)
     stmt = (
-        select(FactorScore, Company, ValuationMetric)
+        select(FactorScore, Company, valuation_model)
         .join(Company, Company.stock_code == FactorScore.stock_code)
-        .outerjoin(
-            ValuationMetric,
-            (ValuationMetric.stock_code == FactorScore.stock_code)
-            & (ValuationMetric.as_of_date == valuation_as_of),
-        )
+        .outerjoin(valuation_model, valuation_join)
         .where(
             FactorScore.strategy_version == strategy_version,
             FactorScore.as_of_date == as_of_date,
@@ -321,7 +432,7 @@ async def screen_by_composite_score(
     if max_peg is not None:
         stmt = stmt.where(FactorScore.peg.isnot(None), FactorScore.peg <= max_peg)
     if max_per is not None:
-        stmt = stmt.where(ValuationMetric.per.isnot(None), ValuationMetric.per <= max_per)
+        stmt = stmt.where(valuation_model.per.isnot(None), valuation_model.per <= max_per)
 
     # composite_score가 NULL인 종목(계산 불가)은 랭킹에서 제외.
     # PostgreSQL은 DESC 정렬 시 기본적으로 NULL을 맨 앞에 두므로 nullslast로 명시.
@@ -331,7 +442,7 @@ async def screen_by_composite_score(
 
     items = []
     for factor, company, valuation in rows:
-        items.append({
+        item = {
             "stock_code": company.stock_code,
             "company_name": company.company_name,
             "composite_score": _num(factor.composite_score),
@@ -339,6 +450,15 @@ async def screen_by_composite_score(
             "peg": _num(factor.peg),
             "per": _num(valuation.per) if valuation else None,
             "pbr": _num(valuation.pbr) if valuation else None,
-        })
-    return {"as_of_date": as_of_date.isoformat(), "valuation_as_of_date": valuation_as_of.isoformat(),
-            "strategy_version": strategy_version, "items": items}
+        }
+        if versioned:
+            if valuation is None:
+                raise ValuationReleaseError(f"{company.stock_code} {as_of_date}의 밸류에이션 행이 없다")
+            item["psr"] = valuation.psr
+            item["valuation_detail"] = _valuation_detail(valuation, release)
+        items.append(item)
+    out = {"as_of_date": as_of_date.isoformat(), "valuation_as_of_date": valuation_as_of.isoformat(),
+           "strategy_version": strategy_version, "items": items}
+    if versioned:
+        out["valuation_version"] = VALUATION_VERSION
+    return out

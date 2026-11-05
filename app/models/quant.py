@@ -12,15 +12,19 @@ from typing import Optional
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
+    Computed,
     Date,
+    DateTime,
+    Float,
     ForeignKey,
     Integer,
     Numeric,
     PrimaryKeyConstraint,
     String,
     Text,
-    UniqueConstraint,
     text,
+    UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -143,6 +147,77 @@ class ValuationMetric(Base):
     pbr: Mapped[Optional[float]] = mapped_column(Numeric(20, 6))
     pcr: Mapped[Optional[float]] = mapped_column(Numeric(20, 6))
     psr: Mapped[Optional[float]] = mapped_column(Numeric(20, 6))
+
+
+class ValuationVersion(Base):
+    """버전별 밸류에이션의 릴리스 대장. 적재 스크립트가 쓰고 서비스는 읽기만 한다."""
+
+    __tablename__ = "valuation_versions"
+
+    valuation_version: Mapped[str] = mapped_column(String(30), primary_key=True)
+    strategy_version: Mapped[str] = mapped_column(String(30))
+    b5_sha256: Mapped[str] = mapped_column(String(64))
+    release_id: Mapped[str] = mapped_column(String(60))
+    row_count: Mapped[int] = mapped_column(Integer)
+    as_of_min: Mapped[datetime.date] = mapped_column(Date)
+    as_of_max: Mapped[datetime.date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(10))
+    loaded_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
+
+
+class FactorScoreRelease(Base):
+    """factor_scores의 strategy_version이 어느 B5에서 나왔는지 남긴다. composite_v2 갱신이 쓴다."""
+
+    __tablename__ = "factor_score_releases"
+
+    strategy_version: Mapped[str] = mapped_column(String(30), primary_key=True)
+    b5_sha256: Mapped[str] = mapped_column(String(64))
+    release_id: Mapped[str] = mapped_column(String(60))
+    row_count: Mapped[int] = mapped_column(Integer)
+    as_of_max: Mapped[datetime.date] = mapped_column(Date)
+    refreshed_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ValuationMetricVersioned(Base):
+    """B5 값을 그대로 옮긴 버전별 밸류에이션. as_of_date는 composite_v2와 같은 selection_date다."""
+
+    __tablename__ = "valuation_metrics_versioned"
+    __table_args__ = (PrimaryKeyConstraint("stock_code", "as_of_date", "valuation_version"),)
+
+    stock_code: Mapped[str] = mapped_column(String(10), ForeignKey("companies.stock_code"))
+    as_of_date: Mapped[datetime.date] = mapped_column(Date)
+    valuation_version: Mapped[str] = mapped_column(String(30), ForeignKey("valuation_versions.valuation_version"))
+    market_price_date: Mapped[datetime.date] = mapped_column(Date)
+    per: Mapped[Optional[float]] = mapped_column(Float(53))
+    pbr: Mapped[Optional[float]] = mapped_column(Float(53))
+    pcr: Mapped[Optional[float]] = mapped_column(Float(53))
+    psr: Mapped[Optional[float]] = mapped_column(Float(53))
+    per_status: Mapped[Optional[str]] = mapped_column(String(40))
+    pbr_status: Mapped[Optional[str]] = mapped_column(String(40))
+    pcr_status: Mapped[Optional[str]] = mapped_column(String(40))
+    psr_status: Mapped[Optional[str]] = mapped_column(String(40))
+    per_period_lag_months: Mapped[Optional[int]] = mapped_column(Integer)
+    pbr_period_lag_months: Mapped[Optional[int]] = mapped_column(Integer)
+    pcr_period_lag_months: Mapped[Optional[int]] = mapped_column(Integer)
+    psr_period_lag_months: Mapped[Optional[int]] = mapped_column(Integer)
+    per_source_period_end: Mapped[Optional[str]] = mapped_column(String(7))
+    pbr_source_period_end: Mapped[Optional[str]] = mapped_column(String(7))
+    pcr_source_period_end: Mapped[Optional[str]] = mapped_column(String(7))
+    psr_source_period_end: Mapped[Optional[str]] = mapped_column(String(7))
+    psr_is_fallback: Mapped[bool] = mapped_column(
+        Boolean, Computed("psr IS NOT NULL AND COALESCE(psr_period_lag_months, 0) > 0", persisted=True))
+    revenue_ttm: Mapped[Optional[float]] = mapped_column(Float(53))
+    revenue_status: Mapped[Optional[str]] = mapped_column(String(30))
+    revenue_source_fiscal_year: Mapped[Optional[int]] = mapped_column(Integer)
+    revenue_source_report_period: Mapped[Optional[str]] = mapped_column(String(10))
+    revenue_source_precision: Mapped[Optional[str]] = mapped_column(String(10))
+    revenue_current_rcept_no: Mapped[Optional[str]] = mapped_column(String(20))
+    revenue_current_rcept_dt: Mapped[Optional[datetime.date]] = mapped_column(Date)
+    revenue_prior_annual_rcept_no: Mapped[Optional[str]] = mapped_column(String(20))
+    revenue_prior_annual_rcept_dt: Mapped[Optional[datetime.date]] = mapped_column(Date)
+    revenue_prior_same_period_rcept_no: Mapped[Optional[str]] = mapped_column(String(20))
+    revenue_prior_same_period_rcept_dt: Mapped[Optional[datetime.date]] = mapped_column(Date)
+    policy_state: Mapped[str] = mapped_column(String(10))
 
 
 class FactorScore(Base):

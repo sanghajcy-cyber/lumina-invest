@@ -46,6 +46,9 @@ from app.models.quant import (
     FinancialMetric,
     MarketPrice,
     ValuationMetric,
+    ValuationVersion,
+    FactorScoreRelease,
+    ValuationMetricVersioned,
     FactorScore,
 )
 from app.models.reference import (
@@ -109,6 +112,9 @@ __all__ = [
     "FinancialMetric",
     "MarketPrice",
     "ValuationMetric",
+    "ValuationVersion",
+    "FactorScoreRelease",
+    "ValuationMetricVersioned",
     "FactorScore",
     "StrategyPlan",
     "StrategyTarget",

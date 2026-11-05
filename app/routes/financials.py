@@ -33,7 +33,10 @@ async def stock_snapshot(
     db: AsyncSession = Depends(get_pg_session),
 ):
     """종목 1건의 최신 정량 데이터 종합 스냅샷(기업정보/섹터/재무지표/밸류에이션/팩터스코어/시세)."""
-    result = await svc.get_stock_snapshot(db, stock_code)
+    try:
+        result = await svc.get_stock_snapshot(db, stock_code)
+    except svc.ValuationReleaseError as e:
+        raise HTTPException(503, str(e))
     if result is None:
         raise HTTPException(404, f"companies에 없는 종목코드: {stock_code}")
     return result
@@ -65,9 +68,12 @@ async def stock_valuation_metrics(
     db: AsyncSession = Depends(get_pg_session),
 ):
     """밸류에이션(valuation_metrics: PER/PBR/PCR/PSR) 시계열."""
-    rows = await svc.list_valuation_metrics(
-        db, stock_code, start=_parse_date(start, "start"), end=_parse_date(end, "end"), limit=limit,
-    )
+    try:
+        rows = await svc.list_valuation_metrics(
+            db, stock_code, start=_parse_date(start, "start"), end=_parse_date(end, "end"), limit=limit,
+        )
+    except svc.ValuationReleaseError as e:
+        raise HTTPException(503, str(e))
     return {"stock_code": stock_code, "items": rows}
 
 
@@ -117,12 +123,15 @@ async def screen_stocks(
     db: AsyncSession = Depends(get_pg_session),
 ):
     """composite_score 기준 상위 종목 스크리닝 (선택적 섹터/PER/PEG 필터)."""
-    return await svc.screen_by_composite_score(
-        db,
-        strategy_version=strategy_version,
-        as_of_date=_parse_date(as_of_date, "as_of_date"),
-        sector_wics_code=sector_wics_code,
-        max_per=max_per,
-        max_peg=max_peg,
-        top_n=top_n,
-    )
+    try:
+        return await svc.screen_by_composite_score(
+            db,
+            strategy_version=strategy_version,
+            as_of_date=_parse_date(as_of_date, "as_of_date"),
+            sector_wics_code=sector_wics_code,
+            max_per=max_per,
+            max_peg=max_peg,
+            top_n=top_n,
+        )
+    except svc.ValuationReleaseError as e:
+        raise HTTPException(503, str(e))
