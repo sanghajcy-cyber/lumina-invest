@@ -100,6 +100,8 @@ services:
     - LEAN_DOCKER_VOLUME=lean-workflows
     - QUANT_DEFAULT_STRATEGY_VERSION=${QUANT_DEFAULT_STRATEGY_VERSION:-composite_v1}
     - QUANT_VALUATION_VERSION=${QUANT_VALUATION_VERSION:-}
+    # 마이그레이션은 배포 작업으로 따로 실행한다. 켜 두면 DB가 이미지보다 앞설 때 기동에서 PostgreSQL 연결을 건너뛴다.
+    - RUN_MIGRATIONS_ON_STARTUP=${RUN_MIGRATIONS_ON_STARTUP:-false}
     extra_hosts:
     - host.docker.internal:host-gateway
     volumes:
