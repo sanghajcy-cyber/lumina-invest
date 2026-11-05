@@ -18,8 +18,13 @@ down_revision: Union[str, None] = "0021"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
+# companies에 FK를 걸려면 짧은 잠금이 필요하다. 대기가 길어지면 뒤따르는 조회까지 줄을 서므로 기다리지 않고 실패한다.
+# 한 트랜잭션이라 실패하면 0021 그대로다. 다시 실행하면 된다. asyncpg는 PGOPTIONS를 읽지 않아 여기서 건다.
+LOCK_TIMEOUT = "SET LOCAL lock_timeout = '10s'"
+
 
 def upgrade() -> None:
+    op.execute(LOCK_TIMEOUT)
     op.create_table(
         "valuation_versions",
         sa.Column("valuation_version", sa.String(30), primary_key=True),
@@ -89,6 +94,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute(LOCK_TIMEOUT)
     op.drop_index("idx_vmv_stock_lookup", table_name="valuation_metrics_versioned")
     op.drop_index("idx_vmv_version_date", table_name="valuation_metrics_versioned")
     op.drop_table("valuation_metrics_versioned")
