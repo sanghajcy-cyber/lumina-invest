@@ -12,6 +12,7 @@ from alembic import command as alembic_command
 from alembic.config import Config as AlembicConfig
 
 from app.database.postgres import connect_postgres, close_postgres
+from app.lib.auth_secrets import require_secure_secrets
 from app.config import settings
 from app.database.neo4j import connect_neo4j, close_neo4j, ensure_graph_schema
 from app.lib.redis_cache import connect_redis, close_redis
@@ -32,6 +33,7 @@ def _run_migrations() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # 시작
+    require_secure_secrets()
     try:
         await connect_redis()
     except Exception as e:

@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TTL: int = 900       # 15분 (초)
     JWT_REFRESH_TTL: int = 604800   # 7일 (초)
+    # 로컬 개발과 테스트 전용. 켜면 공개된 기본 비밀값으로도 API가 뜬다. 운영에서는 켜지 않는다.
+    ALLOW_INSECURE_DEV_SECRETS: bool = False
 
     OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
     LLM_MODEL: str = "qwen2.5:3b"
