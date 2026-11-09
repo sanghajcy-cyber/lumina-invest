@@ -3,10 +3,10 @@ services:
     image: postgres:16-alpine
     container_name: fin-ai-postgres
     ports:
-    - "15432:5432"
+    - "127.0.0.1:15432:5432"
     environment:
     - POSTGRES_USER=fin_user
-    - POSTGRES_PASSWORD=fin_pass
+    - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?.env에 POSTGRES_PASSWORD 필요}
     - POSTGRES_DB=fin_ai
     volumes:
     - postgres_data:/var/lib/postgresql/data
@@ -27,7 +27,7 @@ services:
     # 최근 세션이 사라져 사용자가 다시 로그인해야 하는 문제가 있다.
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--save", "60", "1"]
     ports:
-    - "16379:6379"
+    - "127.0.0.1:16379:6379"
     volumes:
     - redis_data:/data
     networks:
@@ -43,17 +43,17 @@ services:
     image: neo4j:5.18-community
     container_name: fin-ai-neo4j
     ports:
-    - "17474:7474"
-    - "7687:7687"
+    - "127.0.0.1:17474:7474"
+    - "127.0.0.1:7687:7687"
     environment:
-    - NEO4J_AUTH=neo4j/finagent123
+    - NEO4J_AUTH=neo4j/${NEO4J_PASSWORD:?.env에 NEO4J_PASSWORD 필요}
     volumes:
     - neo4j_data:/data
     networks:
     - shared-net
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "cypher-shell -u neo4j -p finagent123 'RETURN 1' >/dev/null 2>&1"]
+      test: ["CMD-SHELL", "NEO4J_USERNAME=neo4j NEO4J_PASSWORD=\"$${NEO4J_AUTH#neo4j/}\" cypher-shell 'RETURN 1' >/dev/null 2>&1"]
       interval: 5s
       timeout: 10s
       retries: 20
@@ -64,8 +64,8 @@ services:
     image: qdrant/qdrant:latest
     container_name: fin-ai-qdrant
     ports:
-    - "16333:6333"
-    - "16334:6334"
+    - "127.0.0.1:16333:6333"
+    - "127.0.0.1:16334:6334"
     volumes:
     - qdrant_data:/qdrant/storage
     networks:
@@ -78,7 +78,7 @@ services:
       dockerfile: Dockerfile
     container_name: fin-ai-app
     ports:
-    - 8966:8000
+    - "127.0.0.1:8966:8000"
     env_file:
     - .env
     # DART 질의 임베딩 전용 키(DART_OPENAI_API_KEY)는 .env 가 아니라 .env.dart 에 둔다.
@@ -86,13 +86,13 @@ services:
     - path: .env.dart
       required: false
     environment:
-    - DATABASE_URL=postgresql+asyncpg://fin_user:fin_pass@postgres:5432/fin_ai
+    - DATABASE_URL=postgresql+asyncpg://fin_user:${POSTGRES_PASSWORD:?}@postgres:5432/fin_ai
     - REDIS_URL=redis://redis:6379
     - OLLAMA_BASE_URL=${COMPOSE_OLLAMA_URL:-http://ollama:11434}
     - LLM_MODEL=${COMPOSE_LLM_MODEL:-qwen2.5:3b}
     - NEO4J_URI=bolt://neo4j:7687
     - NEO4J_USER=neo4j
-    - NEO4J_PASSWORD=finagent123
+    - NEO4J_PASSWORD=${NEO4J_PASSWORD:?}
     - OLLAMA_BASE_URL=http://ollama:11434
     - QDRANT_URL=http://qdrant:6333
     - LEAN_MODE=${LEAN_MODE:-auto}
@@ -134,13 +134,13 @@ services:
     container_name: fin-ai-ingest
     env_file: .env
     environment:
-    - DATABASE_URL=postgresql+asyncpg://fin_user:fin_pass@postgres:5432/fin_ai
+    - DATABASE_URL=postgresql+asyncpg://fin_user:${POSTGRES_PASSWORD:?}@postgres:5432/fin_ai
     - REDIS_URL=redis://redis:6379
     - OLLAMA_BASE_URL=${COMPOSE_OLLAMA_URL:-http://ollama:11434}
     - LLM_MODEL=${COMPOSE_LLM_MODEL:-qwen2.5:3b}
     - NEO4J_URI=bolt://neo4j:7687
     - NEO4J_USER=neo4j
-    - NEO4J_PASSWORD=finagent123
+    - NEO4J_PASSWORD=${NEO4J_PASSWORD:?}
     - OLLAMA_BASE_URL=http://ollama:11434
     - QDRANT_URL=http://qdrant:6333
     extra_hosts:
@@ -235,13 +235,13 @@ services:
       autoheal: "true"
     env_file: .env
     environment:
-    - DATABASE_URL=postgresql+asyncpg://fin_user:fin_pass@postgres:5432/fin_ai
+    - DATABASE_URL=postgresql+asyncpg://fin_user:${POSTGRES_PASSWORD:?}@postgres:5432/fin_ai
     - REDIS_URL=redis://redis:6379
     - OLLAMA_BASE_URL=${COMPOSE_OLLAMA_URL:-http://ollama:11434}
     - LLM_MODEL=${COMPOSE_LLM_MODEL:-qwen2.5:3b}
     - NEO4J_URI=bolt://neo4j:7687
     - NEO4J_USER=neo4j
-    - NEO4J_PASSWORD=finagent123
+    - NEO4J_PASSWORD=${NEO4J_PASSWORD:?}
     - OLLAMA_BASE_URL=http://ollama:11434
     - QDRANT_URL=http://qdrant:6333
     extra_hosts:
@@ -286,13 +286,13 @@ services:
       autoheal: "true"
     env_file: .env
     environment:
-    - DATABASE_URL=postgresql+asyncpg://fin_user:fin_pass@postgres:5432/fin_ai
+    - DATABASE_URL=postgresql+asyncpg://fin_user:${POSTGRES_PASSWORD:?}@postgres:5432/fin_ai
     - REDIS_URL=redis://redis:6379
     - OLLAMA_BASE_URL=${COMPOSE_OLLAMA_URL:-http://ollama:11434}
     - LLM_MODEL=${COMPOSE_LLM_MODEL:-qwen2.5:3b}
     - NEO4J_URI=bolt://neo4j:7687
     - NEO4J_USER=neo4j
-    - NEO4J_PASSWORD=finagent123
+    - NEO4J_PASSWORD=${NEO4J_PASSWORD:?}
     - OLLAMA_BASE_URL=http://ollama:11434
     - QDRANT_URL=http://qdrant:6333
     extra_hosts:
@@ -336,7 +336,7 @@ services:
       autoheal: "true"
     env_file: .env
     environment:
-    - DATABASE_URL=postgresql+asyncpg://fin_user:fin_pass@postgres:5432/fin_ai
+    - DATABASE_URL=postgresql+asyncpg://fin_user:${POSTGRES_PASSWORD:?}@postgres:5432/fin_ai
     - REDIS_URL=redis://redis:6379
     networks:
     - shared-net

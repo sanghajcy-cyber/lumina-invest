@@ -729,7 +729,7 @@ sudo docker exec fin-ai-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_D
 | 인증 필요 API 무인증 호출 (settings·broker·dashboard·live-orders·auto/status·quickstart, pr strategies, st kis) | 전부 401 |
 | **OpenAPI 문서 공개** (`/docs`, `/openapi.json`) fd·pr·st(`/api/docs`) | 200 — 라우트·스키마(필드명 app_key 등) 전체 공개. 키 값은 없음. 정보 노출 축소 권고: 운영에서 `docs_url=None, openapi_url=None` |
 | **git 추적 .env (4 repo 모두 PUBLIC)** | domain-rag-lab `.env`(개발용: 로컬 postgres 비번 7자 등), lumina `.env.prod`(SESSION_SECRET=change-me 계열 14자, DATABASE_URL 기본 fin_user 비번), `.env.dev`(알림 키 전부 빈 값). **KIS 앱키·계좌·게이트웨이 API 키·pem 은 어느 repo 에도 커밋되지 않음**. pem 은 .gitignore(`*.pem`) |
-| compose 하드코딩 | lumina `docker-compose.yml` 에 `POSTGRES_PASSWORD=fin_pass`·`DATABASE_URL` 평문(공개 repo). fd 외부 포트(5432/6379/6333/7474/7687/11434) 모두 closed 라 직접 접속은 불가하나, 공개 비번이므로 교체 권고 |
+| compose 하드코딩 | lumina `docker-compose.yml` 에 `POSTGRES_PASSWORD=(공개 기본값 — 2026-11-09 교체)`·`DATABASE_URL` 평문(공개 repo). fd 외부 포트(5432/6379/6333/7474/7687/11434) 모두 closed 라 직접 접속은 불가하나, 공개 비번이므로 교체 권고 |
 | 프런트 정적 자산(public/, frontend/) | 키 패턴 0건 |
 | 서버 `.env`(fd lumina: STOCK_COIN_TRADE_API_KEY·DOMAIN_RAG_LAB_API_KEY 원문) | 서버에만 존재, deploy rsync 가 `.env*` 제외. 파일 권한·`docker exec env` 노출 범위는 서버에서 `ls -l .env`(600 권고) 로 확인 필요(에이전트 SSH 불가) |
 | GitHub Actions 로그 | 시크릿은 `***` 마스킹. 비민감 env 만 출력 |
