@@ -19,6 +19,8 @@ build/
 .env.dev
 .env.local
 .env.dart
+.env.*
+!.env.example
 
 # Data (large CSV files)
 data/09*/

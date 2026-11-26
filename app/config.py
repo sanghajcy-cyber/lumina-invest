@@ -67,7 +67,7 @@ class Settings(BaseSettings):
 
     NEO4J_URI: str = "bolt://localhost:7687"
     NEO4J_USER: str = "neo4j"
-    NEO4J_PASSWORD: str = "finagent123"
+    NEO4J_PASSWORD: str = ""  # .env / compose 에서 주입(기본 비밀번호 제거)
 
     # ── AWS (Comprehend 감성분석 / SageMaker 배치 학습 결과 조회) ──────────────
     AWS_REGION: str = "ap-northeast-2"  # 실제 운영 EC2(fund-web)가 있는 리전
