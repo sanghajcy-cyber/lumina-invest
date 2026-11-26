@@ -18,7 +18,7 @@ docker build --target runtime --build-context wheelhouse=<휠 폴더> \
 | 기반 | `python:3.12.16-slim-trixie@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b`(index). linux/amd64 manifest `sha256:4a68d3169325c47e1bafbb86425220f03fbdff6f079a419e8d39407183288217`. docker-library 리비전 `3d7e9559…`, 2026-11-24 |
 | apt | `snapshot.debian.org` 20261123T000000Z(기반 이미지 Debian 스냅숏과 같은 시점). 서명 검증 유지, `Check-Valid-Until: no` 만 사용 |
 | Python | `requirements.lock`(해시) + 사전 확보 휠 |
-| RDS CA | `docker/certs/rds-global-bundle.pem` |
+| RDS CA | `docker/certs/rds-global-bundle.crt` |
 
 ## Amazon RDS CA bundle
 

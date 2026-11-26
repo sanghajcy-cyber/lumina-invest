@@ -19,7 +19,7 @@ RUN printf 'Types: deb\nURIs: https://snapshot.debian.org/archive/debian/%s\nSui
     && rm -rf /var/lib/apt/lists/*
 
 # Amazon RDS CA bundle: 저장소에 고정한 사본(공식 출처·SHA256·유효기간은 docs/BUILD_AND_RELEASE.md). 원격 다운로드하지 않는다
-COPY docker/certs/rds-global-bundle.pem /usr/local/share/ca-certificates/rds-global-bundle.crt
+COPY docker/certs/rds-global-bundle.crt /usr/local/share/ca-certificates/rds-global-bundle.crt
 RUN echo "90a6f1a7978a1b1b096dca6c57511ca48d3b8cf052f8e704baf358f34ea2f21b  /usr/local/share/ca-certificates/rds-global-bundle.crt" | sha256sum -c - \
     && update-ca-certificates
 
