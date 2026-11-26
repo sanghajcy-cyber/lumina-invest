@@ -156,3 +156,44 @@ def test_route_maps_errors(monkeypatch):
     assert c.get("/api/quant/financials/selection").status_code == 503
     assert c.get("/api/quant/financials/selection?top_pct=25").status_code == 422
     assert c.get("/api/quant/financials/selection?market=KONEX").status_code == 422
+
+
+# ── 점수 구성 요소(F1 최종 보완): 규칙 판정만, 점수 재계산 없음 ─────────────
+
+def _comp_row(**kw):
+    base = dict(wics_code="G45", per=10.0, pbr=1.0, pcr=5.0, psr=0.5, per_status="ok", pbr_status="ok", pcr_status="ok", psr_status="ok",
+                value_score_component_count=4, eps_growth_annual_pct=30.0, peg=0.5, peg_status="ok", peg_warning_flag=False, growth_score=50.0)
+    return {**base, **kw}
+
+
+def test_components_general_four_valid():
+    c = qf._components(_comp_row(), "composite_v2")
+    assert all(c[f"{m}_in_value_score"] for m in ("per", "pbr", "pcr", "psr")) and c["value_valid_count_rule"] == 4 and c["value_component_check"]
+    assert c["eps_cap_applied"] is False and c["eps_growth_score_input"] == 30.0 and c["peg_in_growth_score"] is True and c["metric_percentile_scores"] is None
+
+
+def test_components_general_three_valid_pcr_non_positive():
+    c = qf._components(_comp_row(pcr=None, pcr_status="non_positive_denominator", value_score_component_count=3), "composite_v2")
+    assert c["pcr_valid"] is False and c["pcr_in_value_score"] is False and c["per_in_value_score"] and c["value_weight"] == "포함 지표 단순 평균(각 1/3)"
+
+
+def test_components_financial_uses_pbr_per_only():
+    c = qf._components(_comp_row(wics_code="G40", value_score_component_count=2), "composite_v2")
+    assert c["per_in_value_score"] and c["pbr_in_value_score"] and not c["pcr_in_value_score"] and not c["psr_in_value_score"]
+    assert c["value_valid_count_rule"] == 2 and c["value_component_check"] and c["value_weight"] == "PBR 0.5 + PER 0.5"
+    c1 = qf._components(_comp_row(wics_code="G40", per=None, per_status="non_positive_denominator", value_score_component_count=1), "composite_v2")
+    assert c1["value_weight"] == "PBR 단독" and c1["value_valid_count_rule"] == 1
+
+
+def test_components_eps_cap_and_peg_missing():
+    c = qf._components(_comp_row(eps_growth_annual_pct=812.5, peg=None, peg_status="missing", peg_warning_flag=None), "composite_v2")
+    assert c["eps_cap_applied"] is True and c["eps_growth_score_input"] == 500.0 and c["peg_in_growth_score"] is False and c["eps_in_growth_score"] is True
+
+
+def test_components_count_mismatch_flagged():
+    assert qf._components(_comp_row(value_score_component_count=3), "composite_v2")["value_component_check"] is False
+
+
+def test_components_v1_info_absent():
+    c = qf._components(_comp_row(), "composite_v1")
+    assert set(c) == {"component_info"} and "정보 없음" in c["component_info"]

@@ -553,6 +553,9 @@ async def get_selection_release(db: AsyncSession, strategy_version: str) -> dict
 _V2_SQL = text("""
 select fs.stock_code, c.company_name, ctx.market, ctx.wics_code, ctx.wics_name, ctx.composite_rank_total,
        ctx.value_score_status, ctx.growth_score_status, ctx.composite_score_status, ctx.release_id as ctx_release_id,
+       ctx.value_score_component_count, ctx.peg_status, ctx.peg_warning_flag,
+       v.per_period_lag_months, v.pbr_period_lag_months, v.pcr_period_lag_months, v.psr_period_lag_months,
+       v.per_source_period_end, v.pbr_source_period_end, v.pcr_source_period_end, v.psr_source_period_end,
        fs.value_score, fs.growth_score, fs.composite_score, fs.composite_rank, fs.composite_top_pct, fs.peg, fs.eps_growth_annual_pct,
        v.per, v.pbr, v.pcr, v.psr, v.per_status, v.pbr_status, v.pcr_status, v.psr_status, v.psr_is_fallback, v.market_price_date, (ctx.stock_code is not null) as has_ctx
 from factor_scores fs
@@ -641,15 +644,60 @@ def _population(rows: list[dict], strategy_version: str) -> dict:
     return pop
 
 
-def _item(r: dict, pop: dict) -> dict:
+# 점수 구성 요소(F1 최종 보완). 규칙은 api-test1 app/repositories/score_repository.py 그대로(여기서 점수를 다시 계산하지 않는다):
+#  가치: 지표 유효 = 상태 ok & 값 > 0. 일반 업종은 유효 3개 이상이면 유효 지표 백분위의 단순 평균. 금융(G40)은 PBR 기준, PER 있으면 0.5/0.5, PCR·PSR 미사용.
+#  성장: EPS 성장률(점수 산정 시 500% 상한)과 PEG(상태 ok & 값 > 0 & 경고 아님)의 백분위 평균, PEG 무효면 EPS 단독.
+#  지표별 백분위 점수는 B5·DB 에 저장돼 있지 않아 내지 않는다(역산하지 않음).
+VALUE_METRICS = ("per", "pbr", "pcr", "psr")
+EPS_SCORE_CAP_PCT = 500.0
+FINANCIAL_WICS = "G40"
+
+
+def _components(r: dict, strategy_version: str) -> dict:
+    if strategy_version != VERSIONED_STRATEGY:            # v1: 상태·경과 기간·유효 개수·PEG 상태가 원천에 없다 → 정보 없음(v2 값을 가져오지 않음)
+        return dict(component_info="composite_v1: 지표 상태·유효 개수·PEG 상태·경과 기간 정보 없음")
+    fin = r.get("wics_code") == FINANCIAL_WICS
+    valid = {m: (r.get(f"{m}_status") == "ok" and r.get(m) is not None and float(r[m]) > 0) for m in VALUE_METRICS}
+    n = sum(valid.values())
+    if fin:
+        inc = {m: valid[m] and m in ("per", "pbr") and valid["pbr"] for m in VALUE_METRICS}
+        derived = (2 if valid["pbr"] and valid["per"] else 1 if valid["pbr"] else 0)
+        weight = "PBR 0.5 + PER 0.5" if inc["per"] else ("PBR 단독" if inc["pbr"] else "성립 안 함(PBR 없음)")
+        rule = "금융(G40): PBR 기준, PER 이 있으면 0.5/0.5. PCR·PSR 은 조회용(가치점수 미반영)"
+    else:
+        ok = n >= 3
+        inc = {m: valid[m] and ok for m in VALUE_METRICS}
+        derived = n
+        weight = f"포함 지표 단순 평균(각 1/{n})" if ok else "성립 안 함(유효 3개 미만)"
+        rule = "일반 업종: PER·PBR·PCR·PSR 중 유효(상태 ok·값>0) 3개 이상일 때 유효 지표 업종 내 백분위의 단순 평균"
+    out = {f"{m}_valid": valid[m] for m in VALUE_METRICS}
+    out.update({f"{m}_in_value_score": inc[m] for m in VALUE_METRICS})
+    out.update(value_valid_count_rule=derived, value_component_check=(derived == r.get("value_score_component_count")), value_rule=rule, value_weight=weight)
+    eps = _num(r.get("eps_growth_annual_pct"))
+    peg = _num(r.get("peg"))
+    peg_ok = r.get("peg_status") == "ok" and peg is not None and peg > 0 and not bool(r.get("peg_warning_flag"))
+    out.update(eps_growth_score_input=(min(eps, EPS_SCORE_CAP_PCT) if eps is not None else None), eps_cap_applied=(eps is not None and eps > EPS_SCORE_CAP_PCT),
+               eps_in_growth_score=(r.get("growth_score") is not None), peg_in_growth_score=(r.get("growth_score") is not None and peg_ok),
+               growth_rule="EPS 성장률(산정용 500% 상한) 백분위와 PEG 백분위의 평균, PEG 무효·결측이면 EPS 단독, PEG 경고면 성장점수 없음",
+               metric_percentile_scores=None)
+    return out
+
+
+def _item(r: dict, pop: dict, strategy_version: str = VERSIONED_STRATEGY) -> dict:
     out = {k: _num(r.get(k)) for k in ("stock_code", "company_name", "market", "wics_code", "wics_name", "value_score", "growth_score", "composite_score",
                                         "composite_rank", "composite_top_pct", "peg", "eps_growth_annual_pct", "per", "pbr", "pcr", "psr")}
     out["composite_rank_total"] = pop.get(r["wics_code"]) if r["composite_top_pct"] is not None else None
-    for k in ("per_status", "pbr_status", "pcr_status", "psr_status", "psr_is_fallback", "value_score_status", "growth_score_status", "composite_score_status"):
+    for k in ("per_status", "pbr_status", "pcr_status", "psr_status", "psr_is_fallback", "value_score_status", "growth_score_status", "composite_score_status",
+              "value_score_component_count", "peg_status", "peg_warning_flag",
+              *[f"{m}_period_lag_months" for m in VALUE_METRICS], *[f"{m}_source_period_end" for m in VALUE_METRICS]):
         if k in r:
             out[k] = r[k]
     if r.get("market_price_date") is not None:
         out["market_price_date"] = r["market_price_date"].isoformat()
+    for m in VALUE_METRICS:
+        if out.get(f"{m}_period_lag_months") is not None:
+            out[f"{m}_period_lag_months"] = int(out[f"{m}_period_lag_months"])
+    out.update(_components(r, strategy_version))
     return out
 
 
@@ -696,7 +744,7 @@ async def get_selection(db: AsyncSession, strategy_version: str = VERSIONED_STRA
                 note=None if rel else V1_NOTE,
                 counts=dict(selected_total=len(picked), selected_filtered=len(shown), by_market=by_market, by_sector=by_sector),
                 diagnostics=_diagnostics(rows, pop, picked, th),
-                items=[_item(r, pop) for r in shown])
+                items=[_item(r, pop, strategy_version) for r in shown])
 
 
 async def get_selection_sectors(db: AsyncSession, strategy_version: str = VERSIONED_STRATEGY, asof_date: Optional[str] = None) -> dict:

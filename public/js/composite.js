@@ -156,7 +156,7 @@ const COLS = [
   ["stock_code", "종목코드", "s"], ["company_name", "종목명", "s"], ["market", "시장", "s"], ["wics_name", "업종", "s"],
   ["value_score", "가치", "n"], ["growth_score", "성장", "n"], ["composite_score", "Composite", "n"],
   ["composite_rank", "업종 순위", "n"], ["composite_rank_total", "적격 모집단", "n"], ["composite_top_pct", "상위 %", "n"],
-  ["per", "PER", "n"], ["pbr", "PBR", "n"], ["psr", "PSR", "n"], ["pcr", "PCR", "n"], ["peg", "PEG", "n"],
+  ["per", "PER", "n"], ["pbr", "PBR", "n"], ["psr", "PSR", "n"], ["pcr", "PCR", "n"], ["peg", "PEG", "n"], ["eps_growth_annual_pct", "EPS 성장률(%)", "n"],
 ];
 
 function applyRows() {
@@ -179,6 +179,8 @@ function renderTable(rows, q) {
     if (k === "wics_name") return `${escHtml(dash(it.wics_code))} ${escHtml(it.wics_name || "")}`;
     if (t === "s") return escHtml(dash(it[k]));
     if (k === "composite_rank" || k === "composite_rank_total") return dash(it[k]);
+    if (k === "eps_growth_annual_pct" && it.eps_cap_applied)
+      return `${num(it[k])}<span title="실제 값. 점수 산정 시 500% 상한 적용(산정용 ${num(it.eps_growth_score_input)})" style="cursor:help;color:var(--brand);font-weight:700;"> ▲상한</span>`;
     if (["per", "pbr", "psr", "pcr"].includes(k) && (it[k] === null || it[k] === undefined))
       return `<span title="${escHtml(ratioReason(it, k))}" style="cursor:help;border-bottom:1px dotted var(--text-mute);">—</span>`;
     return num(it[k], k === "peg" ? 3 : 2);   // PEG 는 작은 값이 많아 셋째 자리까지
@@ -210,6 +212,8 @@ async function showDetail(code) {
         <div>최근 시세 ${snap.latest_price ? `${num(snap.latest_price.close_price, 0)}원 (${escHtml(snap.latest_price.trade_date)})` : "—"}
           <br><span style="color:var(--text-mute);">시세일은 점수 기준일과 다를 수 있습니다.</span></div>
       </div>
+      ${componentsHtml(it, r)}
+      <div class="font-semibold mt-3 mb-1">점수 시계열</div>
       <div class="overflow-x-auto"><table class="w-full text-xs"><thead><tr><th class="py-1 px-2" style="text-align:left;">기준일</th><th class="py-1 px-2" style="text-align:right;">가치</th>
         <th class="py-1 px-2" style="text-align:right;">성장</th><th class="py-1 px-2" style="text-align:right;">Composite</th><th class="py-1 px-2" style="text-align:right;">순위</th><th class="py-1 px-2" style="text-align:right;">상위 %</th></tr></thead>
         <tbody>${sc.items.map(x => `<tr><td class="py-1 px-2">${escHtml(x.as_of_date)}</td><td class="py-1 px-2" style="text-align:right;">${num(x.value_score)}</td>
@@ -220,17 +224,50 @@ async function showDetail(code) {
   }
 }
 
+// ── 점수 구성 요소(서버가 준 원천 값·규칙 판정만 표시, 지표별 점수·기여도는 역산하지 않는다) ──
+const yn = (v) => (v === true ? "예" : v === false ? "아니오" : "정보 없음");
+function componentsHtml(it, rel) {
+  if (!rel.official) {
+    return `<div class="mt-3 p-2" style="border:1px dashed var(--surf3, #e2e8f0);border-radius:6px;"><b>점수 구성 요소</b> · composite_v1:
+      PER ${num(it.per)} · PBR ${num(it.pbr)} · PSR ${num(it.psr)} · PCR ${num(it.pcr)} · EPS 성장률 ${num(it.eps_growth_annual_pct)}% · PEG ${num(it.peg, 3)}
+      <br><span style="color:var(--text-mute);">지표 상태·유효 개수·점수 포함 여부·PEG 상태·경과 기간: 정보 없음(composite_v1 원천에 없음). 가치·성장 ${num(it.value_score)} · ${num(it.growth_score)} · Composite ${num(it.composite_score)}</span></div>`;
+  }
+  const row = (m) => `<tr><td class="py-1 px-2">${m.toUpperCase()}</td><td class="py-1 px-2" style="text-align:right;">${num(it[m])}</td>
+      <td class="py-1 px-2">${escHtml(it[`${m}_status`] || "정보 없음")}${it[m] === null || it[m] === undefined ? ` <span style="color:var(--text-mute);">(${escHtml(ratioReason(it, m))})</span>` : ""}</td>
+      <td class="py-1 px-2">${yn(it[`${m}_valid`])}</td>
+      <td class="py-1 px-2" style="font-weight:700;color:${it[`${m}_in_value_score`] ? "var(--green)" : "var(--text-mute)"};">${it[`${m}_in_value_score`] ? "포함" : (it.wics_code === "G40" && (m === "pcr" || m === "psr") ? "미반영(금융: 조회용)" : "미포함")}</td>
+      <td class="py-1 px-2" style="text-align:right;">${dash(it[`${m}_period_lag_months`])}</td><td class="py-1 px-2">${escHtml(dash(it[`${m}_source_period_end`]))}</td></tr>`;
+  return `<div class="mt-3 p-2" style="border:1px solid var(--surf3, #e2e8f0);border-radius:6px;">
+    <div class="font-semibold mb-1">가치점수 구성 (${escHtml(it.wics_code === "G40" ? "금융 업종 규칙" : "일반 업종 규칙")})</div>
+    <div style="color:var(--text-dim);">${escHtml(it.value_rule || "")}</div>
+    <div class="mb-1">가치지표 유효 개수 <b>${dash(it.value_score_component_count)}</b>(B5) · 규칙 판정 ${dash(it.value_valid_count_rule)} ${it.value_component_check ? "일치" : "<span style='color:var(--red)'>불일치</span>"}
+      · 가중: ${escHtml(it.value_weight || "")} · 가치점수 <b>${num(it.value_score)}</b></div>
+    <table class="w-full text-xs"><thead><tr><th class="py-1 px-2" style="text-align:left;">지표</th><th class="py-1 px-2" style="text-align:right;">실제 값</th><th class="py-1 px-2" style="text-align:left;">상태</th>
+      <th class="py-1 px-2" style="text-align:left;">유효</th><th class="py-1 px-2" style="text-align:left;">가치점수 포함</th><th class="py-1 px-2" style="text-align:right;" title="주 보고기간에 값이 없어 이전 기간으로 대체한 개월 수(0 = 주 기간 그대로). 점수 기준일 대비 경과가 아님">대체 개월</th>
+      <th class="py-1 px-2" style="text-align:left;" title="값을 가져온 보고기간의 기간말(YYYY-MM)">원천 기간말</th></tr></thead>
+      <tbody>${["per", "pbr", "pcr", "psr"].map(row).join("")}</tbody></table>
+    <div style="color:var(--text-mute);" class="mb-2">대체 개월: 주 보고기간에서 값이 비어 이전 기간(최대 12개월 전)으로 대신했을 때의 개월 수입니다. 점수 기준일(${escHtml(st.result.asof_date)}) 대비 경과 기간이 아닙니다. 지표별 백분위 점수·기여도: 정보 없음(검증된 자료에 저장되지 않음).</div>
+    <div class="font-semibold mb-1">성장점수 구성</div>
+    <div style="color:var(--text-dim);">${escHtml(it.growth_rule || "")}</div>
+    <div>EPS 성장률(실제) <b>${num(it.eps_growth_annual_pct)}%</b> · 점수 산정용 ${num(it.eps_growth_score_input)}% · 500% 상한 적용 ${yn(it.eps_cap_applied)} · 성장점수 포함 ${yn(it.eps_in_growth_score)}</div>
+    <div>PEG ${num(it.peg, 3)} · 상태 ${escHtml(it.peg_status || "정보 없음")} · 경고 ${yn(it.peg_warning_flag)} · 성장점수 포함 ${yn(it.peg_in_growth_score)} · 성장점수 <b>${num(it.growth_score)}</b></div>
+    <div class="mt-1">Composite = 가치 ${num(it.value_score)} × 0.5 + 성장 ${num(it.growth_score)} × 0.5 = <b>${num(it.composite_score)}</b>(저장값)</div></div>`;
+}
+
 // ── CSV(현재 필터·검색의 전체 결과, 페이지 없음) ─────────────────────
 function downloadCsv() {
   const res = st.result, rel = st.release; if (!res || !st.rows.length) return;
   const cell = (v) => (v === null || v === undefined ? "" : /[",\r\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
   const keys = ["stock_code", "company_name", "market", "wics_code", "wics_name", "value_score", "growth_score", "composite_score", "composite_rank", "composite_rank_total",
-                "composite_top_pct", "per", "pbr", "psr", "pcr", "peg", "eps_growth_annual_pct", "per_status", "pbr_status", "psr_status", "pcr_status", "growth_score_status", "composite_score_status"];
+                "composite_top_pct", "per", "pbr", "psr", "pcr", "peg", "eps_growth_annual_pct", "eps_growth_score_input", "eps_cap_applied", "per_status", "pbr_status", "psr_status", "pcr_status",
+                "value_score_component_count", "per_in_value_score", "pbr_in_value_score", "pcr_in_value_score", "psr_in_value_score", "peg_status", "peg_warning_flag", "peg_in_growth_score",
+                "per_period_lag_months", "pbr_period_lag_months", "psr_period_lag_months", "pcr_period_lag_months", "per_source_period_end", "pbr_source_period_end", "psr_source_period_end", "pcr_source_period_end",
+                "growth_score_status", "composite_score_status"];
   const head = [
     `# strategy_version=${res.strategy_version} official=${res.official} asof_date=${res.asof_date} top_pct=${res.top_pct}`,
     `# release_id=${res.release?.release_id ?? ""} b5_sha256=${res.release?.b5_sha256 ?? ""} db_refreshed_at=${res.release?.db_refreshed_at ?? ""}`,
     `# filters market=${res.filters.market ?? "ALL"} sector=${res.filters.sector_wics_code ?? "ALL"} search=${$("cp-search").value.trim()} rows=${st.rows.length} selected_total=${res.counts.selected_total}`,
-    `# rule=${res.rule}`, `# 결측은 빈 칸(0 아님). 점수 기준일과 운영 반영일은 다르다.${rel && !rel.official ? " composite_v1 참고용." : ""}`,
+    `# rule=${res.rule}`, `# 결측은 빈 칸(0 아님). 점수 기준일과 운영 반영일은 다르다. eps_growth_annual_pct=실제 값, eps_growth_score_input=점수 산정용(500% 상한). *_period_lag_months=주 보고기간 대비 대체 개월(기준일 대비 아님).${rel && !rel.official ? " composite_v1 참고용." : ""}`,
   ];
   const csv = "﻿" + [...head, keys.join(","), ...st.rows.map(r => keys.map(k => cell(r[k])).join(","))].join("\r\n");
   const a = document.createElement("a");
