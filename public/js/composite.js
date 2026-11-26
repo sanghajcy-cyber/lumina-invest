@@ -19,6 +19,9 @@ async function req(path, signal) {
   return data;
 }
 
+// 밸류에이션 지표 결측 사유(P1 계산 계약: 시가총액 ÷ 분모, 분모 결측·0 이하면 값 없음). v1 은 상태 정보가 없다.
+const RATIO_STATUS = { non_positive_denominator: "분모 0 이하(이익·자본·영업현금흐름·매출 TTM)", missing_financial: "재무자료 없음", missing_market_cap: "시가총액 없음" };
+const ratioReason = (it, k) => (it[`${k}_status`] ? (RATIO_STATUS[it[`${k}_status`]] || it[`${k}_status`]) : "상태 정보 없음(composite_v1)");
 const dash = (v) => (v === null || v === undefined || Number.isNaN(v) ? "—" : v);
 const num = (v, d = 2) => (v === null || v === undefined ? "—" : Number(v).toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const kst = (iso) => {
@@ -153,7 +156,7 @@ const COLS = [
   ["stock_code", "종목코드", "s"], ["company_name", "종목명", "s"], ["market", "시장", "s"], ["wics_name", "업종", "s"],
   ["value_score", "가치", "n"], ["growth_score", "성장", "n"], ["composite_score", "Composite", "n"],
   ["composite_rank", "업종 순위", "n"], ["composite_rank_total", "적격 모집단", "n"], ["composite_top_pct", "상위 %", "n"],
-  ["per", "PER", "n"], ["pbr", "PBR", "n"], ["psr", "PSR", "n"], ["peg", "PEG", "n"],
+  ["per", "PER", "n"], ["pbr", "PBR", "n"], ["psr", "PSR", "n"], ["pcr", "PCR", "n"], ["peg", "PEG", "n"],
 ];
 
 function applyRows() {
@@ -176,6 +179,8 @@ function renderTable(rows, q) {
     if (k === "wics_name") return `${escHtml(dash(it.wics_code))} ${escHtml(it.wics_name || "")}`;
     if (t === "s") return escHtml(dash(it[k]));
     if (k === "composite_rank" || k === "composite_rank_total") return dash(it[k]);
+    if (["per", "pbr", "psr", "pcr"].includes(k) && (it[k] === null || it[k] === undefined))
+      return `<span title="${escHtml(ratioReason(it, k))}" style="cursor:help;border-bottom:1px dotted var(--text-mute);">—</span>`;
     return num(it[k], k === "peg" ? 3 : 2);   // PEG 는 작은 값이 많아 셋째 자리까지
   };
   $("cp-table").innerHTML = `<table class="w-full text-xs" id="cp-grid"><thead><tr>${COLS.map(([k, h, t]) =>
@@ -199,7 +204,8 @@ async function showDetail(code) {
       <div class="grid md:grid-cols-3 gap-3 mb-2">
         <div>가치 ${num(it.value_score)} · 성장 ${num(it.growth_score)} · Composite <b>${num(it.composite_score)}</b><br>EPS 성장률 ${num(it.eps_growth_annual_pct)}% · PEG ${num(it.peg, 3)}
           ${it.growth_score_status && it.growth_score_status !== "ok" ? `<br><span style="color:var(--brand);">성장점수 상태: ${escHtml(it.growth_score_status)}</span>` : ""}</div>
-        <div>PER ${num(it.per)} · PBR ${num(it.pbr)} · PSR ${num(it.psr)}${it.psr_status ? ` (${escHtml(it.psr_status)}${it.psr_is_fallback ? ", 이전 기간 대체" : ""})` : ""}
+        <div>PER ${num(it.per)} · PBR ${num(it.pbr)} · PSR ${num(it.psr)}${it.psr_status ? ` (${escHtml(it.psr_status)}${it.psr_is_fallback ? ", 이전 기간 대체" : ""})` : ""} · PCR ${num(it.pcr)}
+          ${["per", "pbr", "psr", "pcr"].filter(k => it[k] === null || it[k] === undefined).map(k => `<br><span style="color:var(--brand);">${k.toUpperCase()} 없음: ${escHtml(ratioReason(it, k))}</span>`).join("")}
           ${vd ? `<br>밸류에이션 릴리스 ${escHtml(vd.release_id)} · 가격일 ${escHtml(vd.market_price_date)}` : ""}</div>
         <div>최근 시세 ${snap.latest_price ? `${num(snap.latest_price.close_price, 0)}원 (${escHtml(snap.latest_price.trade_date)})` : "—"}
           <br><span style="color:var(--text-mute);">시세일은 점수 기준일과 다를 수 있습니다.</span></div>
@@ -219,7 +225,7 @@ function downloadCsv() {
   const res = st.result, rel = st.release; if (!res || !st.rows.length) return;
   const cell = (v) => (v === null || v === undefined ? "" : /[",\r\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
   const keys = ["stock_code", "company_name", "market", "wics_code", "wics_name", "value_score", "growth_score", "composite_score", "composite_rank", "composite_rank_total",
-                "composite_top_pct", "per", "pbr", "psr", "peg", "eps_growth_annual_pct", "psr_status", "growth_score_status", "composite_score_status"];
+                "composite_top_pct", "per", "pbr", "psr", "pcr", "peg", "eps_growth_annual_pct", "per_status", "pbr_status", "psr_status", "pcr_status", "growth_score_status", "composite_score_status"];
   const head = [
     `# strategy_version=${res.strategy_version} official=${res.official} asof_date=${res.asof_date} top_pct=${res.top_pct}`,
     `# release_id=${res.release?.release_id ?? ""} b5_sha256=${res.release?.b5_sha256 ?? ""} db_refreshed_at=${res.release?.db_refreshed_at ?? ""}`,

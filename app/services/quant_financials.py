@@ -554,7 +554,7 @@ _V2_SQL = text("""
 select fs.stock_code, c.company_name, ctx.market, ctx.wics_code, ctx.wics_name, ctx.composite_rank_total,
        ctx.value_score_status, ctx.growth_score_status, ctx.composite_score_status, ctx.release_id as ctx_release_id,
        fs.value_score, fs.growth_score, fs.composite_score, fs.composite_rank, fs.composite_top_pct, fs.peg, fs.eps_growth_annual_pct,
-       v.per, v.pbr, v.pcr, v.psr, v.psr_status, v.psr_is_fallback, v.market_price_date, (ctx.stock_code is not null) as has_ctx
+       v.per, v.pbr, v.pcr, v.psr, v.per_status, v.pbr_status, v.pcr_status, v.psr_status, v.psr_is_fallback, v.market_price_date, (ctx.stock_code is not null) as has_ctx
 from factor_scores fs
 join companies c on c.stock_code = fs.stock_code
 left join factor_score_context ctx on ctx.strategy_version = fs.strategy_version and ctx.stock_code = fs.stock_code and ctx.as_of_date = fs.as_of_date
@@ -645,7 +645,7 @@ def _item(r: dict, pop: dict) -> dict:
     out = {k: _num(r.get(k)) for k in ("stock_code", "company_name", "market", "wics_code", "wics_name", "value_score", "growth_score", "composite_score",
                                         "composite_rank", "composite_top_pct", "peg", "eps_growth_annual_pct", "per", "pbr", "pcr", "psr")}
     out["composite_rank_total"] = pop.get(r["wics_code"]) if r["composite_top_pct"] is not None else None
-    for k in ("psr_status", "psr_is_fallback", "value_score_status", "growth_score_status", "composite_score_status"):
+    for k in ("per_status", "pbr_status", "pcr_status", "psr_status", "psr_is_fallback", "value_score_status", "growth_score_status", "composite_score_status"):
         if k in r:
             out[k] = r[k]
     if r.get("market_price_date") is not None:

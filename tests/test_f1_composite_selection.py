@@ -109,6 +109,14 @@ def test_missing_values_stay_none(monkeypatch):
     assert it["per"] is None and it["psr"] is None and it["peg"] is None
 
 
+def test_pcr_and_ratio_status_passed_through(monkeypatch):
+    rows = _rows(); rows[0].update(pcr=None, pcr_status="non_positive_denominator", per=7.5, per_status="ok", pbr_status="ok", psr_status="ok")
+    _patch_universe(monkeypatch, rows)
+    it = asyncio.run(qf.get_selection(MagicMock(), "composite_v2", "2026-07-31", "20"))["items"][0]
+    assert it["pcr"] is None and it["pcr_status"] == "non_positive_denominator" and it["per"] == 7.5 and it["per_status"] == "ok"
+    assert "pcr" in it and it["composite_score"] == rows[0]["composite_score"]   # 점수는 그대로, PCR 은 표시용
+
+
 def test_population_mismatch_blocks():
     rows = _rows(); rows[0]["composite_rank_total"] = 6
     with pytest.raises(qf.ValuationReleaseError):
