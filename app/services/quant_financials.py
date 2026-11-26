@@ -342,10 +342,16 @@ async def list_factor_scores(
     start: Optional[datetime.date] = None, end: Optional[datetime.date] = None,
     limit: int = 50,
 ) -> list[dict]:
+    """F1: composite_v2 에 밸류에이션 버전을 지정했으면 점수도 밸류에이션과 같은 B5 세대일 때만 낸다(불일치면 ValuationReleaseError → 503).
+    기준일은 릴리스 범위(as_of_min~as_of_max)로 제한한다. composite_v1·버전 미지정 동작은 그대로다.
+    검사와 조회의 경합은 라우트가 거는 REPEATABLE READ 스냅샷(routes/financials.py get_snapshot_session)으로 막는다."""
     stmt = select(FactorScore).where(
         FactorScore.stock_code == stock_code,
         FactorScore.strategy_version == strategy_version,
     )
+    if _uses_versioned_valuation(strategy_version):
+        release = await _require_release(db)
+        stmt = stmt.where(FactorScore.as_of_date >= release.as_of_min, FactorScore.as_of_date <= release.as_of_max)
     if start:
         stmt = stmt.where(FactorScore.as_of_date >= start)
     if end:
