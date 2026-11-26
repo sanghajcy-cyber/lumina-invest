@@ -120,8 +120,14 @@ def test_18_cli_json_and_exit_codes():
 
 
 def test_19_module_has_no_app_settings_dependency():
-    src = open(cal.__file__, encoding="utf-8").read()
-    assert "pydantic" not in src and "app.config" not in src and "httpx" not in src
+    # 실제 import 문(AST)과, 새 프로세스에서 import 했을 때 올라온 모듈로 확인한다(문서 문자열의 단어는 보지 않는다)
+    import ast
+    tree = ast.parse(open(cal.__file__, encoding="utf-8").read())
+    mods = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module} | {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    assert not [m for m in mods if m.split(".")[0] in ("pydantic", "pydantic_settings", "httpx", "app")]
+    out = subprocess.run([sys.executable, "-c", "import sys, app.lib.krx_calendar; print(sorted(m for m in sys.modules if m.split('.')[0] in ('pydantic','pydantic_settings','httpx') or m == 'app.config'))"],
+                         capture_output=True, text=True)
+    assert out.returncode == 0 and out.stdout.strip() == "[]"
 
 
 # ── 기존 게이트웨이 호환 ──────────────────────────────────────────
