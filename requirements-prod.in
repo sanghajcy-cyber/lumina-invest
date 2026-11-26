@@ -1,0 +1,36 @@
+# 운영 직접 의존성(33) — O1-C: 운영 이미지(4f7fab47) 실제 설치 판으로 == 고정. extras 는 requirements.txt 그대로.
+# 생성 원천: requirements.txt(의도, >=) + 운영 pip freeze. 수동 편집 대신 docs/DEPENDENCY_LOCK.md 절차로 갱신한다.
+
+fastapi==0.162.0
+python-jose[cryptography]==3.5.0
+uvicorn[standard]==0.54.0
+python-multipart==0.0.33
+httpx==0.28.1
+redis[asyncio]==8.1.0
+boto3==1.43.126
+sqlalchemy[asyncio]==2.1.8
+asyncpg==0.32.0
+alembic==1.20.1
+bcrypt==5.0.0
+python-dotenv==1.2.4
+pydantic[email]==2.14.3
+pydantic-settings==2.16.2
+qdrant-client==1.20.0
+beautifulsoup4==4.15.0
+pandas==3.1.1
+numpy==2.5.4
+lightgbm==4.7.0
+scikit-learn==1.9.1
+langchain==1.4.9
+langchain-core==1.7.6
+langchain-community==0.4.2
+langchain-ollama==1.1.0
+langchain-qdrant==1.1.0
+langgraph==1.2.20
+neo4j==6.4.1
+celery[redis]==5.7.0
+python-pptx==1.0.2
+python-docx==1.2.0
+openpyxl==3.1.5
+pdfplumber==0.11.10
+Pillow==13.0.0
