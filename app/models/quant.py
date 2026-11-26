@@ -278,3 +278,7 @@ class FactorScoreContext(Base):
     value_score_status: Mapped[Optional[str]] = mapped_column(String(40))
     growth_score_status: Mapped[Optional[str]] = mapped_column(String(40))
     composite_score_status: Mapped[Optional[str]] = mapped_column(String(40))
+    # 0024: 점수 구성 요소(B5 그대로)
+    value_score_component_count: Mapped[Optional[int]] = mapped_column(Integer)
+    peg_status: Mapped[Optional[str]] = mapped_column(String(40))
+    peg_warning_flag: Mapped[Optional[bool]] = mapped_column(Boolean)

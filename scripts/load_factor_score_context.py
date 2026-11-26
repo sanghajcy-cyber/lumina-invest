@@ -24,9 +24,14 @@ import psycopg2
 
 STRATEGY = "composite_v2"
 COLS = ["strategy_version", "stock_code", "as_of_date", "release_id", "market", "wics_code", "wics_name", "composite_rank_total",
-        "value_score_status", "growth_score_status", "composite_score_status"]
+        "value_score_status", "growth_score_status", "composite_score_status",
+        "value_score_component_count", "peg_status", "peg_warning_flag"]          # 0024: 점수 구성 요소
+MANIFEST_SCHEMA = 2                                                                  # 2 = 0024 열 포함
+VALUE_FIELDS = ("per", "pbr", "pcr", "psr")                                          # score_repository.VALUE_METRIC_FIELDS
+FINANCIAL_WICS = "G40"
 CONTENT_MD5 = ("select count(*)||'|'||coalesce(md5(string_agg(concat_ws(',', stock_code, as_of_date, release_id, market, wics_code, wics_name, "
-               "composite_rank_total, value_score_status, growth_score_status, composite_score_status), '|' order by stock_code, as_of_date)),'') "
+               "composite_rank_total, value_score_status, growth_score_status, composite_score_status, value_score_component_count, peg_status, peg_warning_flag), "
+               "'|' order by stock_code, as_of_date)),'') "
                "from factor_score_context where strategy_version = %s")
 
 
@@ -48,7 +53,9 @@ def content_md5_of(frame: pd.DataFrame) -> str:
     parts = []
     for r in f.itertuples(index=False):
         vals = [r.stock_code, r.as_of_date, r.release_id, r.market, r.wics_code, r.wics_name,
-                None if pd.isna(r.composite_rank_total) else str(int(r.composite_rank_total)), r.value_score_status, r.growth_score_status, r.composite_score_status]
+                None if pd.isna(r.composite_rank_total) else str(int(r.composite_rank_total)), r.value_score_status, r.growth_score_status, r.composite_score_status,
+                None if pd.isna(r.value_score_component_count) else str(int(r.value_score_component_count)), r.peg_status,
+                None if pd.isna(r.peg_warning_flag) else ("t" if bool(r.peg_warning_flag) else "f")]   # concat_ws 는 boolean 을 t/f 로 쓴다
         parts.append(",".join(str(v) for v in vals if v is not None and not (isinstance(v, float) and pd.isna(v))))
     return f"{len(f)}|" + (hashlib.md5("|".join(parts).encode()).hexdigest() if parts else "")
 
@@ -87,7 +94,8 @@ def main(argv=None) -> int:
     if len(fs) != a.expect_rows:
         fail(f"factor_scores({STRATEGY}) {len(fs)}행 != 기대 {a.expect_rows}")
     b = pd.read_parquet(a.b5, columns=["stock_code", "selection_date", "market", "wics_code", "wics_name", "composite_rank", "composite_rank_total", "composite_top_pct",
-                                       "value_score_status", "growth_score_status", "composite_score_status"])
+                                       "value_score_status", "growth_score_status", "composite_score_status",
+                                       "value_score_component_count", "peg_status", "peg_warning_flag", *VALUE_FIELDS, *[f"{m}_status" for m in VALUE_FIELDS]])
     b["stock_code"] = b.stock_code.astype(str).str.zfill(6); b["as_of_date"] = pd.to_datetime(b.selection_date).dt.strftime("%Y-%m-%d")
     if b.duplicated(["stock_code", "as_of_date"]).any():
         fail(f"B5 키 중복 {int(b.duplicated(['stock_code', 'as_of_date']).sum())}개")
@@ -105,15 +113,27 @@ def main(argv=None) -> int:
                 pct=int(((r.composite_rank / r.composite_rank_total * 100 - r.db_top_pct.astype(float)).abs() > 5.01e-5).sum()), wics_null=int(r.wics_code.isna().sum()))
     if any(errs.values()):
         fail(f"순위·모집단 정합성 실패 {errs}")
+    # 0024: 가치지표 유효 개수 = 규칙(상태 ok & 값 > 0, 금융은 PBR·PER) 으로 센 수. 적격 행 전부 같아야 한다(다르면 쓰지 않는다)
+    valid = {m: (r[f"{m}_status"] == "ok") & (pd.to_numeric(r[m], errors="coerce") > 0) for m in VALUE_FIELDS}
+    gen = sum(valid[m].astype(int) for m in VALUE_FIELDS)
+    fin = (valid["pbr"] & valid["per"]).astype(int) * 2 + (valid["pbr"] & ~valid["per"]).astype(int)
+    derived = gen.where(r.wics_code != FINANCIAL_WICS, fin)
+    bad_cnt = int((derived != r.value_score_component_count).sum())
+    if bad_cnt:
+        fail(f"가치지표 유효 개수가 규칙과 다른 적격 행 {bad_cnt}개")
     out = pd.DataFrame({"strategy_version": STRATEGY, "stock_code": j.stock_code, "as_of_date": j.as_of_date, "release_id": a.release_id,
                         "market": j.market.where(j.market.notna(), None), "wics_code": j.wics_code.where(j.wics_code.notna(), None),
                         "wics_name": j.wics_name.where(j.wics_name.notna(), None),
                         "composite_rank_total": j.composite_rank_total.where(ranked).astype("Int64"),
-                        "value_score_status": j.value_score_status, "growth_score_status": j.growth_score_status, "composite_score_status": j.composite_score_status})
+                        "value_score_status": j.value_score_status, "growth_score_status": j.growth_score_status, "composite_score_status": j.composite_score_status,
+                        "value_score_component_count": j.value_score_component_count.astype("Int64"), "peg_status": j.peg_status.where(j.peg_status.notna(), None),
+                        "peg_warning_flag": j.peg_warning_flag.astype("boolean")})
     want_md5 = content_md5_of(out)
-    manifest = dict(kind="factor_score_context", strategy_version=STRATEGY, release_id=a.release_id, b5_path=str(a.b5), b5_sha256=a.b5_sha, rows=len(out),
+    manifest = dict(kind="factor_score_context", schema=MANIFEST_SCHEMA, strategy_version=STRATEGY, release_id=a.release_id, b5_path=str(a.b5), b5_sha256=a.b5_sha, rows=len(out),
                     as_of_min=out.as_of_date.min(), as_of_max=out.as_of_date.max(), content_md5=want_md5, ranked_rows=int(ranked.sum()),
-                    market_null=int(out.market.isna().sum()), wics_null=int(out.wics_code.isna().sum()), loader_sha256=sha256(Path(__file__)))
+                    market_null=int(out.market.isna().sum()), wics_null=int(out.wics_code.isna().sum()), loader_sha256=sha256(Path(__file__)),
+                    component_count_null=int(out.value_score_component_count.isna().sum()), peg_status_null=int(out.peg_status.isna().sum()),
+                    peg_warning_true=int(out.peg_warning_flag.fillna(False).astype(bool).sum()))
     mbytes = json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=1).encode(); msha = hashlib.sha256(mbytes).hexdigest()
     print(f"[계획] {len(out):,}행 (순위 {int(ranked.sum()):,}, 시장 결측 {manifest['market_null']}, 업종 결측 {manifest['wics_null']}) 기준일 {manifest['as_of_min']}~{manifest['as_of_max']} md5 {want_md5}")
     cur.execute("select b5_sha256, release_id, status, manifest_sha256 from factor_score_context_releases where strategy_version = %s", (STRATEGY,))
