@@ -20,6 +20,7 @@ import { loadUsChart, loadUsDashboard, loadUsPortfolio, renderUsOrders } from "/
 import { initCompletionIndicator } from "/js/completion.js";
 
 import { loadDashboard } from "/js/dashboard.js";
+import { onCompositeViewActivated } from "/js/composite.js";
 
 // ── Boot ──────────────────────────────────────────────────────────
 async function boot() {
@@ -75,7 +76,8 @@ function onViewActivated(view) {
   if (view === "sysadmin-dashboard") loadSystemDashboard();
   if (view === "sysadmin-logs") loadAuditLog();
   // 로보 어드바이저 신규 뷰
-  if (view === "robo-screening") renderScreenIdle();   // 자동 실행 안 함 — 「스크리닝 실행」 클릭 시에만 (2026-10-06)
+  if (view === "robo-screening") renderScreenIdle();
+  onCompositeViewActivated(view);   // 재무·Composite 종목 선정 (js/composite.js, F1)   // 자동 실행 안 함 — 「스크리닝 실행」 클릭 시에만 (2026-10-06)
   if (view === "robo-decision")  loadRoboDecision();
   if (view === "kis-monitor")    loadKisMonitor();
   if (view === "robo-patterns")  { if (!document.getElementById("pt-mtf").innerHTML) loadPatternAnalysis(); }

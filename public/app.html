@@ -1553,6 +1553,37 @@
 
     <!-- 모의 투자 의사결정 -->
     <!-- 패턴 탐지 · 지지/저항 · 멀티타임프레임 (robo-screening 하단) -->
+    <!-- F1: 재무·Composite 종목 선정 (기존 전략 규칙: 업종 내 composite_top_pct ≤ 20/30, 저장된 순위 그대로) -->
+    <div class="view" data-view="robo-composite">
+      <div class="space-y-4">
+        <div class="card">
+          <h2 class="text-lg font-semibold mb-1">🏅 재무·Composite 종목 선정</h2>
+          <p class="text-xs mb-3" style="color:var(--text-mute);">P1에서 검증해 운영에 반영한 가치·성장·Composite 점수로, 기존 전략 규칙(WICS 업종 내 상위 20%·30%) 그대로 종목을 보여 줍니다. 조회 전용이며 주문 기능은 없습니다.</p>
+          <div id="cp-release" class="text-xs mb-3 p-3" style="border:1px solid var(--surf3, #e2e8f0);border-radius:6px;">릴리스 정보를 불러오는 중…</div>
+          <div class="grid md:grid-cols-6 gap-3 mb-2">
+            <div><label class="text-xs font-semibold" style="color:var(--text-dim);">전략 버전</label>
+              <select id="cp-strategy" class="input mt-1"><option value="composite_v2" selected>composite_v2 (공식)</option><option value="composite_v1">composite_v1 (참고용)</option></select></div>
+            <div><label class="text-xs font-semibold" style="color:var(--text-dim);">점수 기준일</label><select id="cp-date" class="input mt-1"></select></div>
+            <div><label class="text-xs font-semibold" style="color:var(--text-dim);">시장</label>
+              <select id="cp-market" class="input mt-1"><option value="">전체</option><option value="KOSPI">KOSPI</option><option value="KOSDAQ">KOSDAQ</option></select></div>
+            <div><label class="text-xs font-semibold" style="color:var(--text-dim);">WICS 업종</label><select id="cp-sector" class="input mt-1"><option value="">전체</option></select></div>
+            <div><label class="text-xs font-semibold" style="color:var(--text-dim);">선정 기준</label>
+              <select id="cp-toppct" class="input mt-1"><option value="20" selected>업종별 Top20%</option><option value="30">업종별 Top30%</option><option value="all">전체 적격 종목</option></select></div>
+            <div><label class="text-xs font-semibold" style="color:var(--text-dim);">종목 검색</label><input id="cp-search" class="input mt-1" placeholder="종목코드·종목명"></div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="cp-run" class="btn-primary">조회</button>
+            <button id="cp-csv" class="btn-secondary" disabled>CSV 다운로드</button>
+            <span id="cp-filter-note" class="text-xs" style="color:var(--text-mute);"></span>
+          </div>
+          <div id="cp-status" class="text-xs mt-2" style="min-height:16px;color:var(--text-mute);"></div>
+        </div>
+        <div class="card"><h3 class="font-semibold mb-2 text-sm">📊 선정 현황</h3><div id="cp-summary" class="text-xs"></div></div>
+        <div class="card"><h3 class="font-semibold mb-2 text-sm">📋 종목 (행을 누르면 상세)</h3><div id="cp-table" class="overflow-x-auto"></div></div>
+        <div class="card hidden" id="cp-detail-card"><h3 class="font-semibold mb-2 text-sm">🔎 종목 상세</h3><div id="cp-detail" class="text-xs"></div></div>
+      </div>
+    </div>
+
     <div class="view" data-view="robo-patterns">
       <div class="space-y-4">
         <div class="card">
