@@ -241,3 +241,40 @@ class FactorScore(Base):
     # composite_top_pct = rank / 섹터 내 종목수 * 100 (전체 시장 순위가 아님).
     composite_rank: Mapped[Optional[int]] = mapped_column(Integer)
     composite_top_pct: Mapped[Optional[float]] = mapped_column(Numeric(10, 4))
+
+
+class FactorScoreContextRelease(Base):
+    """factor_score_context 의 릴리스 대장(F1). 적재기가 쓰고 서비스는 읽기만 한다.
+    b5_sha256·release_id 가 factor_score_releases·valuation_versions 와 같을 때만 선정 화면이 자료를 낸다."""
+
+    __tablename__ = "factor_score_context_releases"
+
+    strategy_version: Mapped[str] = mapped_column(String(30), primary_key=True)
+    b5_sha256: Mapped[str] = mapped_column(String(64))
+    release_id: Mapped[str] = mapped_column(String(60))
+    row_count: Mapped[int] = mapped_column(Integer)
+    as_of_min: Mapped[datetime.date] = mapped_column(Date)
+    as_of_max: Mapped[datetime.date] = mapped_column(Date)
+    manifest_sha256: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(10))
+    loaded_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True))
+
+
+class FactorScoreContext(Base):
+    """기준일별 순위 계산 맥락(F1): 시장·WICS 업종·업종 내 적격 모집단 수·점수 상태. B5 값을 그대로 옮긴다(추정·보정 없음).
+    factor_scores 에 FK 를 두지 않는다(P1 composite_v2 갱신·롤백의 행 삭제를 막지 않기 위해). 키 일치는 적재기와 서비스가 검사한다."""
+
+    __tablename__ = "factor_score_context"
+    __table_args__ = (PrimaryKeyConstraint("strategy_version", "stock_code", "as_of_date"),)
+
+    strategy_version: Mapped[str] = mapped_column(String(30))
+    stock_code: Mapped[str] = mapped_column(String(10), ForeignKey("companies.stock_code"))
+    as_of_date: Mapped[datetime.date] = mapped_column(Date)
+    release_id: Mapped[str] = mapped_column(String(60))
+    market: Mapped[Optional[str]] = mapped_column(String(20))
+    wics_code: Mapped[Optional[str]] = mapped_column(String(20))
+    wics_name: Mapped[Optional[str]] = mapped_column(String(50))
+    composite_rank_total: Mapped[Optional[int]] = mapped_column(Integer)
+    value_score_status: Mapped[Optional[str]] = mapped_column(String(40))
+    growth_score_status: Mapped[Optional[str]] = mapped_column(String(40))
+    composite_score_status: Mapped[Optional[str]] = mapped_column(String(40))
