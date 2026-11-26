@@ -19,6 +19,7 @@ from typing import Any
 import httpx
 
 from app.config import settings
+from app.lib import krx_calendar as _krx_calendar
 
 logger = logging.getLogger(__name__)
 
@@ -57,27 +58,11 @@ KRX_OPEN = (9, 0)     # 정규장 시작 09:00 KST
 KRX_CLOSE = (15, 30)  # 정규장 종료 15:30 KST (15:20~15:30 종가 단일가 포함)
 
 
-# KRX 2026 휴장일 17일. 2026-10-02 웹 공개 일정(jangjeon.kr/events/holidays, glasswallet 2026 휴장일 안내)과 대조함.
-# 대조 결과: 제헌절(7/17) 추가, 추석 대체공휴일로 넣었던 9/28 은 출처 목록에 없어 제외. KRX 공식 공시와 다르면 KRX_EXTRA_HOLIDAYS 로 보완한다.
-KRX_HOLIDAYS_2026: frozenset[str] = frozenset({
-    "2026-01-01",                                # 신정
-    "2026-02-16", "2026-02-17", "2026-02-18",    # 설 연휴
-    "2026-03-02",                                # 삼일절 대체공휴일 (3/1 일요일)
-    "2026-05-01",                                # 근로자의 날 (KRX 휴장)
-    "2026-05-05",                                # 어린이날
-    "2026-05-25",                                # 부처님오신날 대체공휴일 (5/24 일요일)
-    "2026-06-03",                                # 전국동시지방선거
-    "2026-07-17",                                # 제헌절 (2026 공휴일 재지정)
-    "2026-08-17",                                # 광복절 대체공휴일 (8/15 토요일)
-    "2026-09-24", "2026-09-25",                  # 추석 연휴 (9/26 토요일)
-    "2026-10-05",                                # 개천절 대체공휴일 (10/3 토요일)
-    "2026-10-09",                                # 한글날
-    "2026-12-25",                                # 성탄절
-    "2026-12-31",                                # 연말 휴장
-})
+# KRX 휴장일 공식 목록은 app/lib/krx_calendar.py(표준 라이브러리 전용, 배포 게이트와 공용)에 있다. 이름·의미는 그대로 둔다(O1-C).
+KRX_HOLIDAYS_2026: frozenset[str] = _krx_calendar.OFFICIAL_HOLIDAYS[2026]
 
 
-KRX_HOLIDAY_DATA_YEARS: frozenset[int] = frozenset({2026})   # 휴장일 목록을 코드에 갖고 있는 연도
+KRX_HOLIDAY_DATA_YEARS: frozenset[int] = frozenset(_krx_calendar.OFFICIAL_HOLIDAYS)   # 휴장일 목록을 코드에 갖고 있는 연도
 
 
 def _extra_holidays() -> set[str]:
