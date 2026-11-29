@@ -77,7 +77,11 @@ def test_holiday_data_coverage_and_extra_holidays(monkeypatch):
     monkeypatch.setattr(settings, "KRX_EXTRA_HOLIDAYS", "", raising=False)
     assert gw.krx_holidays_known(2026)
     assert not gw.krx_holidays_known(2027)
+    # FU-7 E2: 날짜 하나("2027-01-01")만으로는 그 해를 지원 연도로 보지 않는다(기존 결함). 검증 표지(SHA)가 맞아야 한다.
     monkeypatch.setattr(settings, "KRX_EXTRA_HOLIDAYS", "2027-01-01", raising=False)
+    assert not gw.krx_holidays_known(2027)
+    assert gw.first_trading_day_of_month(2027, 1) is None
+    monkeypatch.setattr(settings, "KRX_CALENDAR_VERIFIED", "2027:" + gw._year_sha(["2027-01-01"]), raising=False)
     assert gw.krx_holidays_known(2027)
     assert gw.first_trading_day_of_month(2027, 1) == date(2027, 1, 4)      # 1/1 금 휴장 → 1/4 월
 

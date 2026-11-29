@@ -135,6 +135,10 @@ def test_20_gateway_compat_same_data_and_semantics():
     from app.services.brokers import stock_coin_trade_gateway as gw
     assert gw.KRX_HOLIDAYS_2026 == cal.OFFICIAL_HOLIDAYS[2026] and len(gw.KRX_HOLIDAYS_2026) == 17
     assert gw.KRX_HOLIDAY_DATA_YEARS == frozenset({2026})
-    for day in (date(2026, 12, 25), date(2026, 11, 26), date(2026, 11, 28), date(2027, 1, 1)):
+    for day in (date(2026, 12, 25), date(2026, 11, 26), date(2026, 11, 28)):
         assert gw.is_krx_trading_day(day) == cal.is_trading_day(day)
+    # FU-7C2 변경: 자료 미검증 연도는 게이트웨이(주문 판정)에서 UNKNOWN = 거래일 아님. krx_calendar.is_trading_day(배포 게이트 공용 모듈)는
+    # 기존 의미(주말만 거름)를 유지한다. 이전 기대: 둘 다 2027-01-01 을 거래일로 판정.
+    assert cal.is_trading_day(date(2027, 1, 1)) and not gw.is_krx_trading_day(date(2027, 1, 1))
+    assert gw.market_state(date(2027, 1, 1)) == gw.MARKET_UNKNOWN
     assert gw.krx_holidays_known(2026) and not gw.krx_holidays_known(2027)

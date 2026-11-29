@@ -15,6 +15,16 @@ UID = uuid.UUID("0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0")
 
 @pytest.fixture(autouse=True)
 def _env(monkeypatch):
+    # FU-7C2: 직접 브로커 경로에도 거래일·세션 guard 가 생겨 '오늘'을 고정한다(2026-10-02 금 10:30 KST 장중). 기대값은 그대로.
+    from datetime import datetime, timedelta, timezone
+    from app.services.brokers import stock_coin_trade_gateway as gw
+    fixed = datetime(2026, 10, 2, 10, 30, tzinfo=timezone(timedelta(hours=9)))
+
+    class _FixedDT(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed if tz is None else fixed.astimezone(tz)
+    monkeypatch.setattr(gw, "datetime", _FixedDT)
     monkeypatch.setattr(settings, "STOCK_COIN_TRADE_BASE_URL", "")
     for k in ("KIS_SECRETS_NAME", "KIS_APP_KEY", "KIS_APP_SECRET", "KIS_ACCOUNT_NO"):
         monkeypatch.setattr(settings, k, "")

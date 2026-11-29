@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.services.stock import get_quant_indicators, QUANT_STOCKS
 from app.database.postgres import get_session_factory
 from app.models import BrokerSettings, Order, Portfolio, QuantVirtualAccount, PORTFOLIO_BOOK_QUANT, LiveOrder, LIVE_ORDER_OPEN_STATUSES
-from app.models import LIVE_ORDER_SOURCE_MANUAL, LIVE_ORDER_SOURCE_QUANT_AUTO
+from app.models import LIVE_ORDER_SOURCE_ATR_REBAL, LIVE_ORDER_SOURCE_MANUAL, LIVE_ORDER_SOURCE_QUANT_AUTO
 from app.models.base import SYSTEM_USER_ID
 from app.services import notification
 from app.services import strategy_loader
@@ -247,6 +247,12 @@ async def _place_live_order(
     if broker == "mock" or not app_key or not app_secret or not account_no:
         return None
 
+    blocked = gateway.order_submission_block_reason()
+    if blocked:
+        # FU-7C2: 직접 브로커 경로(게이트웨이 미구성·비 KIS 브로커)도 게이트웨이 경로와 같은 거래일·세션 guard 를 따른다
+        # (UNKNOWN 은 항상, 휴장일·세션 밖은 장 운영시간 강제 설정이 켜져 있을 때 — 게이트웨이 경로와 같은 의미).
+        logger.warning("KRX 주문 불가(%s) — 직접 브로커 주문 생략 (%s %s)", blocked, side, symbol)
+        return {"status": "skipped", "broker": broker, "reason": blocked}
     client = get_broker_client(broker, app_key, app_secret, paper=paper)
     try:
         result = await client.place_order(account_no, symbol, side, quantity, price)
@@ -420,6 +426,10 @@ async def _place_live_order_via_gateway(
     """
     uid = _resolve_user_id(user_id)
     env = gateway.environment()
+    if gateway.calendar_unknown_now():
+        # E2: 자료 미검증 연도에는 장 운영시간 강제 설정과 무관하게 주문하지 않는다(주말·휴장일·시간은 바로 아래 기존 검사)
+        logger.warning("KRX 휴장일 자료 미검증(UNKNOWN) — 실주문 생략 (%s %s x%d)", side, symbol, quantity)
+        return {"status": "skipped", "broker": "kis", "via": "stock-coin-trade", "environment": env, "reason": "KRX_CALENDAR_UNKNOWN"}
     if gateway.enforce_market_hours() and not gateway.is_krx_market_open():
         logger.info("장 운영시간 외 — 실주문 생략 (%s %s x%d)", side, symbol, quantity)
         return {"status": "skipped", "broker": "kis", "via": "stock-coin-trade", "environment": env, "reason": "market_closed"}
@@ -523,6 +533,8 @@ async def place_manual_kis_order(db: AsyncSession, user_id: str, symbol: str, na
         raise ManualOrderBlocked("no_price", "현재가를 가져오지 못해 주문하지 않았습니다. 잠시 후 다시 시도하세요.")
     price = float(price)
 
+    if gateway.calendar_unknown_now():
+        raise ManualOrderBlocked("calendar", "KRX 휴장일 자료가 검증되지 않은 연도라 주문하지 않습니다(KRX_CALENDAR_UNKNOWN).")
     if gateway.is_configured():
         result = await _place_live_order_via_gateway(db, broker_row, symbol, name or symbol, side, quantity, price, str(uid),
                                                      source=LIVE_ORDER_SOURCE_MANUAL)
@@ -530,6 +542,10 @@ async def place_manual_kis_order(db: AsyncSession, user_id: str, symbol: str, na
         creds = await kis_credentials.get_credentials()
         if creds is None:
             raise ManualOrderBlocked("not_connected", "KIS 자격증명을 가져오지 못했습니다.")
+        blocked = gateway.order_submission_block_reason()
+        if blocked:
+            # FU-7C2: 게이트웨이 미구성 시의 수동 직접 KIS 경로도 같은 guard
+            raise ManualOrderBlocked("calendar", f"KRX 주문 가능 시간이 아니어서 주문하지 않습니다({blocked}).")
         client = get_broker_client("kis", creds.app_key, creds.app_secret, paper=creds.paper)
         try:
             response = await client.place_order(creds.account_no, symbol, side, quantity, price)
@@ -617,6 +633,21 @@ async def cancel_open_live_orders(db: AsyncSession, uid: uuid.UUID, reason: str 
     return summary
 
 
+async def _resend_stop_reason(db: AsyncSession, row: LiveOrder) -> str | None:
+    """FU-7C2: UNKNOWN 주문 재전송 전 확인 — 사용자 비상 정지, ATR 주문이면 계획 dry-run·비활성. 막아야 하면 사유."""
+    from app.models import StrategyPlan
+    rows = (await db.execute(select(BrokerSettings).where(BrokerSettings.user_id == row.user_id))).scalars().all()
+    broker_row = next((r for r in rows if isinstance(r, BrokerSettings)), None)
+    if broker_row is not None and broker_row.risk_kill_switch:
+        return "kill_switch"
+    if (row.source or "") == LIVE_ORDER_SOURCE_ATR_REBAL:
+        plans = (await db.execute(select(StrategyPlan).where(StrategyPlan.user_id == row.user_id))).scalars().all()
+        plan = next((p for p in plans if isinstance(p, StrategyPlan)), None)
+        if plan is not None and (plan.dry_run or not plan.is_active):
+            return "dry_run"
+    return None
+
+
 async def confirm_live_fills(limit: int = 100) -> dict:
     """열린 live_orders 를 게이트웨이 체결 조회로 갱신한다. Celery `quant.confirm_fills`(2분)가 호출."""
     summary = {"checked": 0, "updated": 0, "filled": 0, "errors": 0, "skipped": 0}
@@ -649,6 +680,18 @@ async def confirm_live_fills(limit: int = 100) -> dict:
                         logger.warning("UNKNOWN 주문 LOST 처리 (%s %s x%d, %s)", row.side, row.symbol, row.quantity, row.client_order_id)
                         await notification.notify_order_error(symbol=row.symbol, side=row.side.lower(), quantity=row.quantity, price=row.price,
                                                               error=row.message, user_id=str(row.user_id))
+                        continue
+                    if gateway.calendar_unknown_now():
+                        # E2: 재전송은 신규 주문과 같은 guard 를 따른다(kill switch·dry-run 은 재전송을 막지 않으므로 여기서 막는다)
+                        summary["skipped"] += 1
+                        summary["calendar_blocked"] = summary.get("calendar_blocked", 0) + 1
+                        continue
+                    stop_reason = await _resend_stop_reason(db, row)
+                    if stop_reason:
+                        # FU-7C2: 비상 정지(kill switch)·ATR dry-run(또는 비활성) 상태에서는 재전송(새 제출 가능)을 하지 않는다.
+                        # 주문은 UNKNOWN 으로 남고, 재전송 창을 넘기면 기존 규칙대로 LOST 처리·알림(수동 확인)된다. 조회·취소는 막지 않는다.
+                        summary["skipped"] += 1
+                        summary[f"{stop_reason}_blocked"] = summary.get(f"{stop_reason}_blocked", 0) + 1
                         continue
                     if gateway.enforce_market_hours() and not gateway.is_krx_market_open():
                         summary["skipped"] += 1
