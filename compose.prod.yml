@@ -1,0 +1,45 @@
+# 운영 전용 덧씌움(O1-C). 개발용 docker-compose.yml(build: .)은 그대로 두고, 운영 실행에서만 이 파일을 더한다.
+# 목적: 서비스별 이미지를 불변 참조(로컬 이미지 ID = RepoDigest)로 고정하고, 빌드·pull 을 막는다.
+#
+# 운영 명령(항상 이 형태, 서비스 하나씩):
+#   docker compose -p lumina-invest --project-directory ~/github/lumina-invest \
+#     -f ~/github/lumina-invest/docker-compose.yml -f ~/github/lumina-invest/docker-compose.override.yml -f <이 파일> \
+#     up -d --no-deps --no-build <서비스>
+# 사전 점검: 각 image 참조가 `docker image inspect <참조>` 로 존재해야 한다(없으면 up 은 실패하고 기존 컨테이너는 남는다 — O1-C 실측).
+# 주의(O1-C 실측): image 참조 문자열이 바뀌면(같은 ID 라도) 그 서비스는 다음 up 에서 재생성된다. pull_policy 추가만으로는 재생성되지 않는다.
+#   → worker·beat 에 이 덧씌움을 처음 적용하는 것은 장외·주문 0·손절 감시 시간 밖 창에서 서비스별로, 승인 후에만.
+# 이미지 갱신: app 의 ID 를 바꾸는 커밋 + 운영 전환 절차(O1-E). worker·beat 교체는 FU-8.
+services:
+  app:
+    image: lumina-invest-app@sha256:4f7fab47d591dd4c3b0cb60c6c14b3bfd9116fa8025725632167175f39f14cd6   # F1 5fb0206(현재 운영). O1 이미지로의 교체는 O1-E 승인 후
+    build: !reset null
+    pull_policy: never
+  celery-worker:
+    image: lumina-invest-celery-worker@sha256:adcae662828612f97ffd279b25e6acbc4f95c644bf712f76f4a4c1d402c4e9f5   # b16701f(2026-11-02). FU-8 전까지 고정
+    build: !reset null
+    pull_policy: never
+  celery-worker-trading:
+    image: lumina-invest-celery-worker-trading@sha256:8a22436bb16d4ef86de21c52249b195c29c48363fd18f0bcc688e6cb8fd3a856   # b16701f
+    build: !reset null
+    pull_policy: never
+  celery-beat:
+    image: lumina-invest-celery-beat@sha256:509d1945c97fe933a911b07e107eb3bcf9ee6b0ebd9ef82f6f6734a56d590666   # b16701f
+    build: !reset null
+    pull_policy: never
+  ingest:
+    image: lumina-invest-ingest@sha256:3dfef386c4ef54857600f234d2cb4ebfcfe756a6586b8d980d675fa1d321b341   # 2026-10-08, 1회성
+    build: !reset null
+    pull_policy: never
+  # 외부 이미지: 태그는 그대로 두고 자동 pull 만 막는다(판 고정은 O1 범위 밖)
+  postgres:
+    pull_policy: never
+  redis:
+    pull_policy: never
+  neo4j:
+    pull_policy: never
+  ollama:
+    pull_policy: never
+  model-pull:
+    pull_policy: never
+  qdrant:
+    pull_policy: never

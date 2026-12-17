@@ -69,13 +69,40 @@ def now_kst() -> datetime:
 # ── 시간표·수량·가격 (순수 함수) ───────────────────────────────────────────
 
 
+def _shift(t: time, minutes: int) -> time:
+    return (datetime.combine(date(2000, 1, 1), t) + timedelta(minutes=minutes)).time()
+
+
+def effective_schedule(day: date) -> dict | None:
+    """FU-7 특별 거래시간: 그날 세션에 맞춘 리밸런싱 시간표. 세션이 없으면(미확정·설정 오류) None.
+
+    지연 개장이면 시작을 늦추고(개장 + 10분), 조기 폐장이면 마지막 회차·일괄 취소·확정을 앞당긴다.
+    늦은 폐장(예: 수능일 16:30)은 기본 시간표를 그대로 쓴다(beat 일정 09~15시 안에 끝나고, 모두 장중이다).
+    """
+    sess = gateway.session_for(day)
+    if sess is None:
+        return None
+    o, c = sess
+    open_shift = max(0, (o.hour * 60 + o.minute) - (9 * 60))
+    close_shift = min(0, (c.hour * 60 + c.minute) - (15 * 60 + 30))
+    return {"open": o, "close": c, "start": _shift(planner.SLICE_START, open_shift),
+            "sell_last": _shift(planner.SELL_LAST_SLICE, close_shift), "buy_last": _shift(planner.BUY_LAST_SLICE, close_shift),
+            "cancel_all": _shift(planner.CANCEL_ALL_AT, close_shift), "finalize": _shift(FINALIZE_AT, close_shift)}
+
+
 def current_round(now: datetime, side: str) -> tuple[int, int] | None:
     """(회차 번호 0부터, 이번 회차 포함 남은 회차 수). 회차 창 밖이면 None.
 
     회차 창은 시작 시각부터 5분. 마지막 매도 회차(14:30)는 1분만 — 매도는 14:30 까지만 낸다.
+    FU-7: 시작·마지막 회차는 그날 세션(effective_schedule)을 따른다. 세션이 없으면 None.
     """
-    last = planner.SELL_LAST_SLICE if side == "SELL" else planner.BUY_LAST_SLICE
-    times = planner.slice_times(last)
+    sch = effective_schedule(now.astimezone(KST).date())
+    if sch is None:
+        return None
+    last = sch["sell_last"] if side == "SELL" else sch["buy_last"]
+    if last < sch["start"]:
+        return None
+    times = planner.slice_times(last, start=sch["start"])
     t = now.astimezone(KST).time()
     for i in range(len(times) - 1, -1, -1):
         if times[i] <= t:
@@ -487,11 +514,16 @@ async def start_rebalance(db: AsyncSession, user_id: uuid.UUID, *, manual: bool,
     if not plan.is_active or plan.dry_run:
         raise svc.StrategyError("전략이 실주문 모드(dry_run=false)로 켜져 있지 않습니다.")
     if not gateway.is_krx_trading_day(today):
+        if gateway.market_state(today) == gateway.MARKET_UNKNOWN:
+            raise svc.StrategyError(f"{today.year}년 KRX 휴장일 자료가 검증되지 않아(UNKNOWN) 리밸런싱을 시작하지 않습니다.")
         raise svc.StrategyError(f"오늘({today})은 거래일이 아닙니다.")
     if not manual and today != gateway.first_trading_day_of_month(today.year, today.month):
         raise svc.StrategyError("오늘은 이번 달 첫 거래일이 아닙니다. 수동 실행(manual)으로 시작하세요.")
-    if now.time() >= planner.BUY_LAST_SLICE:
-        raise svc.StrategyError("오늘 남은 매매 회차가 없습니다 (마지막 매수 회차 14:55).")
+    sch = effective_schedule(today)
+    if sch is None:
+        raise svc.StrategyError(f"오늘({today}) 거래시간이 확정되지 않아(특별 거래시간 미확정·설정 오류) 리밸런싱을 시작하지 않습니다.")
+    if now.time() >= sch["buy_last"]:
+        raise svc.StrategyError(f"오늘 남은 매매 회차가 없습니다 (마지막 매수 회차 {sch['buy_last'].isoformat('minutes')}).")
     broker_row = await repo.broker_row(user_id)
     if broker_row is not None and broker_row.risk_kill_switch:
         raise svc.StrategyError(f"비상 정지 상태입니다. (사유: {broker_row.risk_halt_reason or '수동 정지'})")
@@ -803,10 +835,13 @@ async def tick_plan(repo: Repo, plan: StrategyPlan, now: datetime) -> dict:
     broker_row = await repo.broker_row(plan.user_id)
     if broker_row is not None and broker_row.risk_kill_switch:
         return {"skipped": "kill_switch"}
+    sch = effective_schedule(today)
+    if sch is None:
+        return {"skipped": "session_unknown"}
     run = await repo.today_run(plan, today)
     if run is None:
         first = gateway.first_trading_day_of_month(today.year, today.month)
-        if today != first or not (planner.SLICE_START <= now.time() < planner.BUY_LAST_SLICE):
+        if today != first or not (sch["start"] <= now.time() < sch["buy_last"]):
             return {"skipped": "no_run"}
         try:
             run = await start_rebalance(repo.db, plan.user_id, manual=False, now=now, repo=repo)
@@ -821,12 +856,12 @@ async def tick_plan(repo: Repo, plan: StrategyPlan, now: datetime) -> dict:
             return {"skipped": f"run_{run.status}", "cleanup": cleanup}
         return {"skipped": f"run_{run.status}"}
     t = now.time()
-    if t >= planner.CANCEL_ALL_AT:
+    if t >= sch["cancel_all"]:
         out: dict = {"run_id": str(run.id)}
         if not (run.summary or {}).get("cancelled_at"):
             out["cancel_all"] = await cancel_all(repo, plan, run, "15:00 일괄 취소")
             run.summary = {**(run.summary or {}), "cancelled_at": now.isoformat()}
-        if t >= FINALIZE_AT:
+        if t >= sch["finalize"]:
             await finalize(repo, plan, run, now)
             out["finalized"] = True
         await repo.commit()
@@ -841,7 +876,10 @@ async def rebalance_tick(now: datetime | None = None, session_factory=None) -> d
     now = (now or now_kst()).astimezone(KST)
     if not svc.LIVE_EXECUTION_AVAILABLE:
         return {"skipped": "live_execution_not_approved"}
-    if not gateway.is_krx_trading_day(now.date()):
+    state = gateway.market_state(now.date())
+    if state == gateway.MARKET_UNKNOWN:
+        return {"skipped": "calendar_unknown", "calendar": gateway.calendar_status(now.date())}
+    if state != gateway.MARKET_OPEN:
         return {"skipped": "not_trading_day"}
     if session_factory is None:
         from app.database.postgres import get_session_factory

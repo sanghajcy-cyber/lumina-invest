@@ -48,6 +48,8 @@ from app.models.quant import (
     ValuationMetric,
     ValuationVersion,
     FactorScoreRelease,
+    FactorScoreContext,
+    FactorScoreContextRelease,
     ValuationMetricVersioned,
     FactorScore,
 )
@@ -114,6 +116,8 @@ __all__ = [
     "ValuationMetric",
     "ValuationVersion",
     "FactorScoreRelease",
+    "FactorScoreContext",
+    "FactorScoreContextRelease",
     "ValuationMetricVersioned",
     "FactorScore",
     "StrategyPlan",

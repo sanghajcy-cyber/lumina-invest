@@ -218,7 +218,8 @@ async def compute_plan(db: AsyncSession, plan: StrategyPlan, user_id: uuid.UUID,
     no_atr = [r["symbol"] for r in rows if r["in_portfolio"] and r["atr_source"] == "none"]
     if no_atr:
         warnings.append(f"ATR 없음(% 손절 {plan.stop_loss_pct:g}%로 대체, 매수 범위 제한 없음): {', '.join(no_atr)}")
-    summary = {**planner.summarize(rows), "first_trading_day": first_day.isoformat(), "is_rebalance_day": today == first_day}
+    summary = {**planner.summarize(rows), "first_trading_day": first_day.isoformat() if first_day else None,
+               "is_rebalance_day": first_day is not None and today == first_day}
     return dict(invest_amount=float(plan.invest_amount), effective_budget=round(budget, 2), cash_balance=round(cash, 2),
                 ledger_eval=round(ledger_eval, 2), warnings=warnings, rows=rows, summary=summary,
                 note=f"{plan.target_file_name} · 목표 {len(targets)}종목"[:300])

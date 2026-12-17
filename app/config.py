@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TTL: int = 900       # 15분 (초)
     JWT_REFRESH_TTL: int = 604800   # 7일 (초)
+    # 로컬 개발과 테스트 전용. 켜면 공개된 기본 비밀값으로도 API가 뜬다. 운영에서는 켜지 않는다.
+    ALLOW_INSECURE_DEV_SECRETS: bool = False
 
     OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
     LLM_MODEL: str = "qwen2.5:3b"
@@ -65,7 +67,7 @@ class Settings(BaseSettings):
 
     NEO4J_URI: str = "bolt://localhost:7687"
     NEO4J_USER: str = "neo4j"
-    NEO4J_PASSWORD: str = "finagent123"
+    NEO4J_PASSWORD: str = ""  # .env / compose 에서 주입(기본 비밀번호 제거)
 
     # ── AWS (Comprehend 감성분석 / SageMaker 배치 학습 결과 조회) ──────────────
     AWS_REGION: str = "ap-northeast-2"  # 실제 운영 EC2(fund-web)가 있는 리전
@@ -121,6 +123,9 @@ class Settings(BaseSettings):
     STOCK_COIN_TRADE_ENFORCE_MARKET_HOURS: bool = True  # 평일 09:00~15:30 KST 외에는 실주문을 보내지 않는다 (가상계좌 체결은 영향 없음)
     STOCK_COIN_TRADE_CANCEL_OPEN_AFTER_MIN: int = 0     # N분 넘게 미체결(ACCEPTED/PARTIALLY_FILLED)이면 confirm_fills 가 취소 요청. 0=끔
     KRX_EXTRA_HOLIDAYS: str = ""                        # 추가 휴장일 (YYYY-MM-DD 쉼표 구분). 내장 2026 캘린더에 더해진다
+    KRX_CALENDAR_VERIFIED: str = ""                     # FU-7 E2: 'YYYY:<sha256>' — 외부 검증기가 만든 연도별 완전성 표지. 없거나 틀리면 그 해는 UNKNOWN(자동 주문 차단)
+    KRX_CALENDAR_ALLOW_TEST: str = ""                   # FU-7 E2: '1' 이면 시험 자료 표지(test-)를 받는다. 격리 시험 전용 — 운영에서 켜지 않는다
+    KRX_SPECIAL_SESSIONS: str = ""                      # FU-7 특별 거래시간 'YYYY-MM-DD=HH:MM-HH:MM;…' 또는 '=UNCONFIRMED'. 형식 오류면 모든 날 자동 주문 중지
     ML_SCORE_SCALE_PCT: float = 30.0                    # SageMaker 예측 연수익률(%)을 [-1,1]로 정규화할 때의 분모
 
     # ── KIS 모의투자(Testbed) 백그라운드 배치 (app/services/kis_batch.py) ──────────

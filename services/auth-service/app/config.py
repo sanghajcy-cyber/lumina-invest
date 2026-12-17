@@ -38,7 +38,7 @@ class Settings(BaseSettings):
 
     NEO4J_URI: str = "bolt://localhost:7687"
     NEO4J_USER: str = "neo4j"
-    NEO4J_PASSWORD: str = "finagent123"
+    NEO4J_PASSWORD: str = ""  # .env / compose 에서 주입(기본 비밀번호 제거)
 
     ADMIN_EMAILS: str = ""
     TRUST_PROXY: bool = False

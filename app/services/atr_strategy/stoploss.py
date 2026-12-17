@@ -20,7 +20,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
 from app.models import LIVE_ORDER_OPEN_STATUSES, LIVE_ORDER_SOURCE_ATR_REBAL, StrategyPlan, StrategyStopEvent
 from app.services.atr_strategy import executor as ex
@@ -294,7 +294,18 @@ async def watch_plan(repo: ex.Repo, plan: StrategyPlan, now: datetime) -> dict:
 
 
 def in_watch_window(now: datetime) -> bool:
-    return WATCH_START <= now.astimezone(KST).time() <= WATCH_END
+    """손절 감시 창. 기본 09:05~15:15(= 개장 + 5분 ~ 폐장 − 15분, 15:20 종가 단일가 전).
+
+    FU-7C2: 특별 거래일에도 같은 상대 관계를 유지한다 — 세션 시작 + 5분 ~ 세션 종료 − 15분(연장 폐장 16:30 이면 16:15).
+    세션이 없으면(미확정·설정 오류) False. 주의: beat 일정(9~15시)이 15:59 까지만 부르므로 16시대 감시는 beat 변경이 있어야 돈다.
+    """
+    kst = now.astimezone(KST)
+    sess = gateway.session_for(kst.date())
+    if sess is None:
+        return False
+    start = (datetime.combine(kst.date(), sess[0]) + timedelta(minutes=5)).time()
+    end = (datetime.combine(kst.date(), sess[1]) - timedelta(minutes=15)).time()
+    return start <= kst.time() <= end
 
 
 async def stop_loss_watch(now: datetime | None = None, session_factory=None) -> dict:
@@ -302,7 +313,12 @@ async def stop_loss_watch(now: datetime | None = None, session_factory=None) -> 
     now = (now or ex.now_kst()).astimezone(KST)
     if not svc.LIVE_EXECUTION_AVAILABLE:
         return {"skipped": "live_execution_not_approved"}
-    if not gateway.is_krx_trading_day(now.date()):
+    state = gateway.market_state(now.date())
+    if state == gateway.MARKET_UNKNOWN:
+        # E2: 자료 미검증 연도 — 손절 보호가 멈춘다. 운영자가 calendar_status 와 로그(KRX_CALENDAR UNKNOWN)를 보고 대응한다.
+        return {"skipped": "calendar_unknown", "calendar": gateway.calendar_status(now.date()),
+                "warning": "손절 감시 중지 상태 — 수동 손절 절차 필요"}
+    if state != gateway.MARKET_OPEN:
         return {"skipped": "not_trading_day"}
     if not in_watch_window(now):
         return {"skipped": "outside_window"}

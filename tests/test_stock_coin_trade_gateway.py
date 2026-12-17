@@ -148,8 +148,11 @@ def test_krx_holidays_close_the_market(monkeypatch):
     assert not gw.is_krx_market_open(datetime(2026, 10, 9, 10, 0, tzinfo=KST))   # 한글날(금)
     assert not gw.is_krx_market_open(datetime(2026, 12, 31, 10, 0, tzinfo=KST))  # 연말 휴장(목)
     assert gw.is_krx_market_open(datetime(2026, 10, 8, 10, 0, tzinfo=KST))
+    # FU-7 E2: 쉼표 뒤 공백(" 2026-11-02")은 형식 오류로 받지 않는다(기존: strip 해서 받음). 오류는 calendar_config()["errors"] 에 남는다.
     monkeypatch.setattr(settings, "KRX_EXTRA_HOLIDAYS", "2026-10-08, 2026-11-02")
     assert not gw.is_krx_market_open(datetime(2026, 10, 8, 10, 0, tzinfo=KST))
+    assert "2026-11-02" not in gw.krx_holidays() and gw.calendar_config()["errors"]
+    monkeypatch.setattr(settings, "KRX_EXTRA_HOLIDAYS", "2026-10-08,2026-11-02")
     assert "2026-11-02" in gw.krx_holidays() and "2026-05-01" in gw.krx_holidays()
 
 

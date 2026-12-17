@@ -789,6 +789,15 @@ async def broker_order(
 ):
     client, broker_name, account_no = await _get_broker_client_and_account(user, db)
 
+    # FU-7C2: 직접 브로커 주문도 거래일·세션 guard(UNKNOWN 은 항상, 휴장일·세션 밖은 장 운영시간 강제 설정일 때)와 비상 정지를 따른다
+    from app.services.brokers import stock_coin_trade_gateway as gw
+    blocked = gw.order_submission_block_reason()
+    if blocked:
+        raise HTTPException(409, f"KRX 주문 가능 시간이 아니어서 주문하지 않습니다({blocked}).")
+    broker_row = (await db.execute(select(BrokerSettings).where(BrokerSettings.user_id == _uid(user["id"])))).scalar_one_or_none()
+    if broker_row is not None and broker_row.risk_kill_switch:
+        raise HTTPException(409, "비상 정지 상태라 주문하지 않습니다.")
+
     # ── 매수 주문 시 예수금 사전 확인 ──────────────────────────────────────
     if body.side == "buy":
         bal_err: Exception | None = None
