@@ -47,7 +47,7 @@ const ASSESSMENTS = {
   "robo-portfolio": A(88, "핵심 검증", "성향·목표확률·최적화 테스트 통과 · 시장데이터 API E2E 미검증"),
   "robo-rebalance": A(84, "핵심 검증", "비중 정규화·주기 계산 테스트 통과 · 체결/DB 통합 미검증"),
   "latest-analysis": A(60, "격리 검증", "최신 기준 스냅샷 표·API·화면 · 격리 DB·브라우저 시험, 운영 미배포"),
-  "robo-composite": A(70, "부분 검증", "선정 API·참조 자료·화면 구현 · 격리 DB 대조·브라우저 시험 완료, 운영 미배포"),
+  "robo-composite": A(70, "부분 검증", "선정 API·참조 자료·화면 구현 · 최신(비공식)/공식 v2/v1 데이터 기준 통합(FU-5-UI) · 격리 DB 대조·브라우저 시험"),
   "robo-screening": A(82, "부분 검증", "지표·ML 스크리닝 구현 · LightGBM XAI 테스트 스킵"),
   "robo-patterns": A(92, "검증 우수", "캔들패턴·지지저항·돌파·멀티타임프레임 테스트 통과"),
   "robo-decision": A(72, "부분 검증", "자동매매 상태·제어 재사용 · 독립 의사결정 E2E 없음"),
