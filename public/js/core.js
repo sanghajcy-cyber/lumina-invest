@@ -13,7 +13,8 @@ const GNB_MENUS = {
       { key: "robo-rebalance",  icon: "fa-solid fa-rotate",                label: "리밸런싱 엔진" },
       { key: "robo-screening",  icon: "fa-solid fa-magnifying-glass-chart",label: "패턴 인식·종목 스크리닝" },
       { key: "robo-composite",  icon: "fa-solid fa-ranking-star",          label: "재무·Composite 종목 선정" },
-      { key: "latest-analysis", icon: "fa-solid fa-file-invoice-dollar",   label: "최신 기업분석 (비공식)" },
+      // 「최신 기업분석 (비공식)」(latest-analysis) 메뉴는 2026-12-18 FU-5-UI 에서 숨김: 최신 데이터는 「재무·Composite 종목 선정」의 데이터 기준(기본값)으로 본다.
+      // 화면·API(/api/latest/*)·표·스냅샷은 그대로 두며 #latest-analysis 주소로는 계속 열린다. 데이터 갱신 때 메뉴를 추가하지 않는다.
       { key: "robo-patterns",   icon: "fa-solid fa-chart-column",          label: "차트 패턴·지지/저항·멀티타임프레임" },
       { key: "robo-decision",   icon: "fa-solid fa-brain",                 label: "모의 투자 의사결정" },
       { key: "kis-monitor",     icon: "fa-solid fa-chart-line",            label: "KIS 모의투자결과" },
